@@ -1,3 +1,19 @@
+## ⚠ SESSION HANDOFF — 2026-12-01 (INPUT VIEWER SHOWED THE OPPONENT — FIX ON A BRANCH)
+
+User report: on the 20XX skin the input viewer sometimes showed the opponent's inputs. Cause: in
+netplay both players' controllers are in Melee's memory and both read as plugged in, and the
+page drew the first plugged port, which is the opponent whenever they had port 1. Fix on
+`fix/input-viewer-own-port`: the user's port comes from the replay's Game Start block
+(`livePlayerPort` → `overlayPlayerPort` → payload `playerPort`) and the page prefers it,
+falling back to the old rule when unknown, stale or unplugged. Detail in the CLAUDE.md bullet.
+Also fixed on the branch: game 2+ of an unranked/direct run now restarts the 15-min idle
+clear at game start, so a long menu break can't clear the run (and the port) mid-game.
+**Still needed: Joey to test on Windows** in netplay while in port 2 (direct connect with a
+friend who takes port 1 is the quickest way). The Mac can't read Dolphin memory, and the repo's
+parity fixtures have no connect codes, so nothing here has exercised a real port-2 game. If the
+viewer still shows the opponent, run `live_dolphin_diagnostic` (`dolphin.rs`) during that game:
+the page only uses the user's port when its pad reads plugged, which is assumed, not observed.
+
 ## ⚠ SESSION HANDOFF — 2026-11-19 (v1.16.0: CONNECT-CODE PICKER)
 
 Joey's ask: switch between his ranked connect codes for stats + Live Session without deleting
