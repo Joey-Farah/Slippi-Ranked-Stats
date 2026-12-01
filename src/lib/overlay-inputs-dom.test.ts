@@ -64,13 +64,14 @@ class FakeEventSource {
 }
 
 /** Mount the real overlay page in this DOM and return handles to poke at it. */
-async function mountOverlay(skin = "digital") {
+async function mountOverlay(skin = "digital", extra: Record<string, unknown> = {}) {
   const { overlayPreviewHtml } = await import("./stats-overlay");
   const page = overlayPreviewHtml({
     show: { inputs: true },
     inputPort: 14524,
     inputSkin: skin,
     inputScale: 2.6,
+    ...extra,
   } as any);
 
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
@@ -160,6 +161,40 @@ describe("input viewer in a real DOM", () => {
     });
     expect((inputsEl as HTMLElement).hidden).toBe(false);
     expect(litCount(inputsEl), "A is held in this frame").toBeGreaterThan(0);
+  });
+
+  // In a netplay match Melee holds BOTH players' controllers, each in its own port, and both
+  // read as plugged in. Slippi hands out ports either way round, so "the first plugged port" is
+  // the opponent whenever they got port 1 - reported by a user on the 20XX skin.
+  describe("in a netplay match", () => {
+    const pad = (port: number, buttons: number) => ({
+      port, buttons, joy_x: 0, joy_y: 0, c_x: 0, c_y: 0, trigger_l: 0, trigger_r: 0, plugged: 0,
+    });
+    const A = 0x0100;
+
+    it("shows the user's own port when the opponent is in port 1", async () => {
+      // Ports are 0-based here, as in the replay header: the user is P2, the opponent P1.
+      const { inputsEl, src } = await mountOverlay("20xx", { playerPort: 1 });
+      src.send({ game_id: "GALE01", controllers: [pad(0, 0), pad(1, A)] });
+      expect(litCount(inputsEl), "the user's A press should be drawn, not the idle opponent").toBe(1);
+    });
+
+    it("falls back to the plugged-in controller when the user's port is empty", async () => {
+      // A port carried over from a finished match must never blank the viewer offline.
+      const { inputsEl, src } = await mountOverlay("20xx", { playerPort: 1 });
+      src.send({
+        game_id: "GALE01",
+        controllers: [pad(0, A), { ...pad(1, 0), plugged: 255 }],
+      });
+      expect(litCount(inputsEl)).toBe(1);
+    });
+
+    it("keeps the first plugged port when the user's port is unknown", async () => {
+      // Offline, training, or before the first game's header: today's behaviour, unchanged.
+      const { inputsEl, src } = await mountOverlay("20xx", { playerPort: null });
+      src.send({ game_id: "GALE01", controllers: [pad(0, A), pad(1, 0)] });
+      expect(litCount(inputsEl)).toBe(1);
+    });
   });
 
   // OBS's Chromium 150+ refuses a Local-file source's connection to 127.0.0.1 outright, so the

@@ -706,12 +706,25 @@ function overlayDoc(boot: string): string {
       return 0.5 * Math.sqrt(t1 < 0 ? 0 : t1) - 0.5 * Math.sqrt(t2 < 0 ? 0 : t2);
     }
 
-    // Pick which port to draw. "plugged" is 255 on an empty port (empirical — see dolphin.rs),
-    // so prefer a present one; fall back to the first port so a wrong guess still shows
-    // something rather than nothing.
+    // Pick which port to draw.
+    //
+    // ⚠ In a netplay match Melee holds BOTH players' controllers, each in its own port, and both
+    // read as plugged in. Slippi assigns ports either way round, so the first plugged port is
+    // the OPPONENT whenever they got port 1. The app learns the user's port from the replay's
+    // Game Start block and sends it as playerPort; prefer that.
+    //
+    // Otherwise (offline, training, no game yet): "plugged" is 255 on an empty port (empirical -
+    // see dolphin.rs), so take the first present one, and fall back to the first port so a
+    // wrong guess still shows something rather than nothing.
     function pickPort(list) {
       if (!list || !list.length) return null;
-      for (var i = 0; i < list.length; i++) if (list[i].plugged !== 255) return list[i];
+      var i;
+      if (iPlayerPort >= 0) {
+        for (i = 0; i < list.length; i++) {
+          if (list[i].port === iPlayerPort && list[i].plugged !== 255) return list[i];
+        }
+      }
+      for (i = 0; i < list.length; i++) if (list[i].plugged !== 255) return list[i];
       return list[0];
     }
 
@@ -787,6 +800,7 @@ function overlayDoc(boot: string): string {
     }
 
     function syncInputStream(s) {
+      iPlayerPort = s && typeof s.playerPort === "number" ? s.playerPort : -1;
       var want = s && s.inputPort > 0 && vis(s, "inputs");
       var skin = (s && s.inputSkin) || "controller";
       if (!want) {
@@ -854,6 +868,8 @@ function overlayDoc(boot: string): string {
     }
     var iCurSkin = "controller";
     var iScale = 1.6;
+    // The user's own port (0-based), or -1 when unknown. See pickPort.
+    var iPlayerPort = -1;
     // Report the real content height to whoever embeds this page (the in-app preview iframe), so
     // the preview box fits instead of clipping. The OBS Browser Source ignores this: it has no
     // parent and postMessage to self is harmless.
