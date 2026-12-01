@@ -5,7 +5,7 @@
     statsOverlayEnabled, statsOverlayExpanded, statsOverlayPayload, statsOverlayLayout,
     statsOverlayPreview, liveSetRecord, liveUnrankedRecord, setResultFromGames,
     statsOverlayVisibility, type OverlayVisibility,
-    inputSkin, INPUT_SKINS, type InputSkin, dolphinInputPort,
+    inputSkin, INPUT_SKINS, type InputSkin, dolphinInputPort, overlayPlayerPort,
     inputScaleId, INPUT_SCALES, inputScaleRem, type InputScaleId, liveNotesFirst,
   } from "../../lib/store";
   import { get } from "svelte/store";
@@ -212,7 +212,7 @@
     // That exact bug shipped once for all 12 visibility toggles (v1.8.13).
     const payload = { ...previewPayload, layout: $statsOverlayLayout, show: $statsOverlayVisibility,
                       inputPort: $dolphinInputPort, inputSkin: $inputSkin,
-                      inputScale: inputScaleRem($inputScaleId) };
+                      inputScale: inputScaleRem($inputScaleId), playerPort: $overlayPlayerPort };
     (async () => {
       try { await writeStatsOverlayPreviewFile(payload); previewVer++; }
       catch (e) { console.error("overlay preview write failed", e); }

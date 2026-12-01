@@ -90,6 +90,8 @@ maybe("parseSlpHeader — against real replays", () => {
       expect(info!.match_id).toBe(full[0].match_id);
       expect(info!.match_type).toBe(full[0].match_type);
       expect(info!.stage_id).toBe(full[0].stage_id);
+      // The overlay's input viewer draws Melee's controller at this port, so it has to be OURS.
+      expect(info!.player_port).toBe(full[0].player_port);
       // Characters usually agree, but not always: the full parse takes the character played
       // for the most frames, so a Zelda who spends the game as Sheik legitimately differs
       // from what Game Start recorded. Counted rather than asserted per-file.

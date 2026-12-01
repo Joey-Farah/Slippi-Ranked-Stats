@@ -233,6 +233,17 @@ export function inputScaleRem(id: string): number {
  *  the port is chosen at bind time and a remembered one would be a lie after a restart. */
 export const dolphinInputPort = writable<number>(0);
 
+/** The user's own controller port (0-based) in the current netplay game, from the replay's Game
+ *  Start block; null until a game of ours has started.
+ *
+ *  ⚠ Not a TCP port — `dolphinInputPort` / `inputPort` are the input stream's socket. This one
+ *  picks which of Melee's four controllers the input viewer draws: in netplay BOTH players' pads
+ *  are in memory and both read as plugged in, and Slippi gives either player either port, so
+ *  without it the viewer drew the opponent whenever they had port 1.
+ *
+ *  Only meaningful while that match is live — read it through `overlayPlayerPort`. */
+export const livePlayerPort = writable<number | null>(null);
+
 // Transient test/preview override (not persisted): when non-null, the app writes this to
 // the overlay instead of the live payload, so a streamer can study the overlay and
 // simulate a set result from the Live Stats card without playing. See statsOverlayPreview
@@ -347,6 +358,13 @@ export interface ActiveSet {
 }
 
 export const activeSet = writable<ActiveSet | null>(null);
+/** The user's port for the overlay's input viewer: `livePlayerPort` while a match is live, null
+ *  otherwise, so an offline or training session afterwards falls back to the first plugged-in
+ *  controller instead of being stuck on a port from the last opponent's match. */
+export const overlayPlayerPort = derived(
+  [activeSet, livePlayerPort],
+  ([$active, $port]) => ($active ? $port : null)
+);
 export const liveSessionStartRating = writable<number | null>(null);
 export const liveSessionStartedAt = writable<string | null>(null); // ISO timestamp of when live session began
 
@@ -819,6 +837,9 @@ export interface StatsOverlayPayload {
   inputPort: number;
   inputSkin: InputSkin;
   inputScale: number;
+  /** The user's own controller port (0-based) for the input viewer, or null when unknown.
+   *  See `livePlayerPort`. */
+  playerPort: number | null;
 }
 
 // Slippi `continent` enum → short region code for the overlay (e.g. NORTH_AMERICA → NA).
@@ -832,8 +853,8 @@ function regionLabel(continent: string | null | undefined): string {
 }
 
 export const statsOverlayPayload = derived(
-  [displayName, connectCode, snapshots, liveSessionStartRating, liveSetRecord, activeSet, lastOverlaySet, statsOverlayLayout, statsOverlayVisibility, dolphinInputPort, inputSkin, inputScaleId],
-  ([$tag, $code, $snaps, $startRating, $record, $active, $lastSet, $layout, $show, $inputPort, $inputSkin, $inputScaleId]): StatsOverlayPayload => {
+  [displayName, connectCode, snapshots, liveSessionStartRating, liveSetRecord, activeSet, lastOverlaySet, statsOverlayLayout, statsOverlayVisibility, dolphinInputPort, inputSkin, inputScaleId, overlayPlayerPort],
+  ([$tag, $code, $snaps, $startRating, $record, $active, $lastSet, $layout, $show, $inputPort, $inputSkin, $inputScaleId, $playerPort]): StatsOverlayPayload => {
     const snap = $snaps.at(-1);
     const rating = snap?.rating ?? null;
     const tier = rating !== null
@@ -886,6 +907,7 @@ export const statsOverlayPayload = derived(
       inputPort: $inputPort,
       inputSkin: $inputSkin,
       inputScale: inputScaleRem($inputScaleId),
+      playerPort: $playerPort,
     };
   }
 );

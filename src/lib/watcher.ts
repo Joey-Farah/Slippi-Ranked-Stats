@@ -26,6 +26,7 @@ import {
   seasons,
   watcherActive,
   activeSet,
+  livePlayerPort,
   liveSessionStartRating,
   liveSessionStartedAt,
   setResultFlash,
@@ -348,6 +349,9 @@ async function peekHeader(
     const bytes = await readFile(filepath);
     const head = parseSlpHeader(bytes, [connectCode]);
     if (head && isLiveMode(head.match_type)) {
+      // Before showOpponentEarly: it returns early for game 2+ of a match, and the port is
+      // per game. The overlay's input viewer needs it the moment the game starts.
+      livePlayerPort.set(head.player_port);
       await showOpponentEarly(head, db);
       return;
     }
@@ -526,6 +530,8 @@ async function handleLiveGame(
   const isRanked = mode === "ranked";
   const isNew = !_knownMatchIds.has(g.match_id);
   _knownMatchIds.add(g.match_id);
+  // Backup for a missed game-start peek; the header and full parse agree on the port.
+  livePlayerPort.set(g.player_port);
 
   // Get current state from DB (includes the game we just inserted). For ranked this is the
   // set; for unranked/direct it's every game played against them on this connection.
@@ -857,6 +863,7 @@ async function recoverActiveSet(connectCode: string, db: Database): Promise<void
     // the run's real first game (ranked doesn't show a clock, so it doesn't pay for the query).
     const trueStart = mode === "ranked" ? null : await getMatchStartTime(db, matchId);
 
+    livePlayerPort.set(latest.player_port);
     activeSet.set({
       match_id: matchId,
       mode,

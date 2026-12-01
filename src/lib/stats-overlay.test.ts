@@ -18,7 +18,7 @@ beforeAll(() => {
 function payload(mode: LiveMode, show: any): StatsOverlayPayload {
   return {
     tag: "Joey Dadnuts",
-    inputPort: 0, inputSkin: "controller" as const, inputScale: 2.6,
+    inputPort: 0, inputSkin: "controller" as const, inputScale: 2.6, playerPort: null,
     rankName: "Master 1", rankColor: "#ff4444",
     rating: 2210.4, globalRank: 412, region: "NA",
     seasonWins: 388, seasonLosses: 351,
@@ -67,5 +67,26 @@ describe("stats overlay — scoreboard unit", () => {
       expect(html).toContain("Diamond 2");    // rank tier
       expect(html).toContain("2050.6");       // opponent Rating
     }
+  });
+});
+
+// The input viewer has to know which port is the user's: in netplay both players' controllers
+// are in Melee's memory and both read as plugged in. The port comes from the replay's Game
+// Start block and is only meaningful while that match is live.
+describe("stats overlay — the user's controller port", () => {
+  it("carries the user's port while a match is live", async () => {
+    const { get } = await import("svelte/store");
+    const { statsOverlayPayload, activeSet, livePlayerPort } = await import("./store");
+    activeSet.set({ match_id: "mode.ranked-1", mode: "ranked" } as any);
+    livePlayerPort.set(1);
+    expect(get(statsOverlayPayload).playerPort).toBe(1);
+  });
+
+  it("drops it once no match is live, so an offline session is not stuck on a stale port", async () => {
+    const { get } = await import("svelte/store");
+    const { statsOverlayPayload, activeSet, livePlayerPort } = await import("./store");
+    livePlayerPort.set(1);
+    activeSet.set(null);
+    expect(get(statsOverlayPayload).playerPort).toBeNull();
   });
 });

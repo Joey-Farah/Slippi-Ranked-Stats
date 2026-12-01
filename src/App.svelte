@@ -10,7 +10,7 @@
   import UnrankedStats from "./components/tabs/UnrankedStats.svelte";
   import Notes from "./components/tabs/Notes.svelte";
   import OnboardingView from "./components/OnboardingView.svelte";
-  import { activeTab, connectCode, replayDirs, games, snapshots, seasons, sidebarOpen, isPremium, discordPremium, setResultFlash, discordToken, effectiveCodes, activeCode, statsOverlayPayload, statsOverlayEnabled, statsOverlayPreview, statsOverlayLayout, statsOverlayVisibility, parserCapabilityVersion, uiZoom, dolphinInputPort, inputSkin, inputScaleId, inputScaleRem } from "./lib/store";
+  import { activeTab, connectCode, replayDirs, games, snapshots, seasons, sidebarOpen, isPremium, discordPremium, setResultFlash, discordToken, effectiveCodes, activeCode, statsOverlayPayload, statsOverlayEnabled, statsOverlayPreview, statsOverlayLayout, statsOverlayVisibility, parserCapabilityVersion, uiZoom, dolphinInputPort, inputSkin, inputScaleId, inputScaleRem, overlayPlayerPort } from "./lib/store";
   import { pingTelemetry } from "./lib/telemetry";
   import { getDb, getSnapshots, getSeasons, loadGamesForCodes, pruneUnproductiveScannedFiles } from "./lib/db";
   import { startWatcher, stopWatcher } from "./lib/watcher";
@@ -51,7 +51,7 @@
       // Same reason as the in-app preview: a simulation snapshot must not freeze live settings.
       ? { ...preview, layout: $statsOverlayLayout, show: $statsOverlayVisibility,
           inputPort: $dolphinInputPort, inputSkin: $inputSkin,
-          inputScale: inputScaleRem($inputScaleId) }
+          inputScale: inputScaleRem($inputScaleId), playerPort: $overlayPlayerPort }
       : $statsOverlayPayload;
     if (!($isPremium && $statsOverlayEnabled)) {
       _statsOverlayReady = false;
