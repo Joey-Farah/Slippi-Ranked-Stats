@@ -373,7 +373,13 @@ async function peekHeader(
 async function showOpponentEarly(head: SlpHeaderInfo, db: Database): Promise<void> {
   // Already showing this match (e.g. game 2 of a set) — leave it alone, otherwise the running
   // score would be reset to 0–0 every time a new game file appears.
-  if (get(activeSet)?.match_id === head.match_id) return;
+  if (get(activeSet)?.match_id === head.match_id) {
+    // ...but a new game IS activity, so it restarts the idle timer. Otherwise only game END
+    // re-armed it, and a long menu break followed by a game crossed IDLE_CLEAR_MS mid-game,
+    // clearing the run while it was being played (and with it the input viewer's port).
+    if (head.match_type !== "ranked") armIdleClear(head.match_id);
+    return;
+  }
   // Don't resurrect a ranked set that already finished.
   if (_completedMatchIds.has(head.match_id)) return;
 
