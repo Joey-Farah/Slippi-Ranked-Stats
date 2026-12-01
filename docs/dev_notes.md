@@ -1,4 +1,11 @@
-## ⚠ SESSION HANDOFF — 2026-12-01 (INPUT VIEWER SHOWED THE OPPONENT — FIX ON A BRANCH)
+## ⚠ SESSION HANDOFF — 2026-12-01 (v1.16.1: INPUT VIEWER SHOWED THE OPPONENT — RELEASED)
+
+**Released as v1.16.1 without the live Windows netplay test** (Joey's call: ship on the logic +
+unit tests). If a user still reports the opponent's inputs, the plugged-port assumption below is
+the first suspect — run `live_dolphin_diagnostic` during a netplay game where you're port 2, and
+read `stats-state.js` (`playerPort`) + `inputs-state.js` (each port's `plugged`) in
+`%APPDATA%\com.slippi.rankedstats\stream-overlay\`.
+
 
 User report: on the 20XX skin the input viewer sometimes showed the opponent's inputs. Cause: in
 netplay both players' controllers are in Melee's memory and both read as plugged in, and the

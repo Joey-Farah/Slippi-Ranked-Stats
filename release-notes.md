@@ -1,3 +1,14 @@
+## What's New in v1.16.1
+
+### 🛠️ Fixes
+
+- The input viewer on the stream overlay now always shows **your** controller. In some online
+  matches it showed your opponent's inputs instead.
+- An unranked or direct session no longer gets cleared during a game after a long break in the
+  menus.
+
+---
+
 ## What's New in v1.16.0
 
 ### 🔀 Switch between your connect codes
