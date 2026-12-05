@@ -92,7 +92,7 @@ excluded (`benchmark_excluded` + `pool` view). Joey tested in `tauri dev`: his 1
 went 70.2 → 69.6. The 538 stale-version rows left in `JOEY_870.db` `set_grades` are double-written
 FUN#941 grades from when that code was linked — hidden by design, not a bug. Released as v1.14.0
 with the banked quit-out rule and chart hover fix. Site HUD: 5,755,828 samples, 676 matchups.
-Still open: chancesdm's `discord_debug` re-pull before 10-29 (`fix/discord-check-debug`).
+~~Still open: chancesdm's `discord_debug` re-pull before 10-29 (`fix/discord-check-debug`).~~ **CLOSED 2026-12-04:** no word from the patron, so closed without a diagnosis; the worker was redeployed from `main` (no diagnostics), the `discord_debug` table dropped and `fix/discord-check-debug` deleted (last commit `069294d`).
 
 ## ⚠ SESSION HANDOFF — 2026-10-19 (LUNAR INGEST ~796k LEFT; PC BLUE-SCREENS UNDER THE LOAD)
 
@@ -177,6 +177,7 @@ haven't launched, extend `DEBUG_UNTIL`. Side note: 134 `no_role` checks came in 
 mashing Re-check without the Discord role; anonymous by design, so it can't be traced from here.
 The diagnostics self-disable 10-29; then delete the block. ⚠ That deployed
 worker code lives only on branch `fix/discord-check-debug`, not on `main`.
+**CLOSED 2026-12-04:** no word from the patron, so closed without a diagnosis; the worker was redeployed from `main` (no diagnostics), the `discord_debug` table dropped and `fix/discord-check-debug` deleted (last commit `069294d`).
 
 ## ⚠ SESSION HANDOFF — 2026-10-15 evening (v1.13.0 PREPARED: CARD BILLING LIVE ON PRODUCTION)
 
@@ -193,7 +194,7 @@ worker code lives only on branch `fix/discord-check-debug`, not on `main`.
   slippirankedstats.com, support email `hello@joeyfarah.dev` (Cloudflare Email Routing → Gmail).
 - ⚠ **D1 read budget:** see the "Cloudflare D1" rule in CLAUDE.md (an analysis query burned 98%
   of the account's daily 5M reads on 2026-10-15).
-- Still open (not this release): chancesdm Discord diagnostics (self-disable 2026-10-29), the
+- Still open (not this release): chancesdm Discord diagnostics (self-disable 2026-10-29; closed 2026-12-04), the
   Discord Re-check/launch-refresh token race, Lunar ingest (resumes 2026-10-16 11:32), the
   banked app-rename idea.
 
