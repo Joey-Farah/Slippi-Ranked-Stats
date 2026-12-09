@@ -179,6 +179,66 @@
       "respawn_defense_rate": 1
     }
   },
+  "rollback_resend.slp": {
+    "1": {
+      "neutral_win_ratio": 0.5652173913043478,
+      "opening_conversion_rate": 0.5625,
+      "stage_control_ratio": 0.5081738158446276,
+      "openings_per_kill": 5.333333333333333,
+      "damage_per_opening": 25.343750953674316,
+      "avg_kill_percent": 113.86000569661458,
+      "edgeguard_success_rate": 0.4444444444444444,
+      "tech_chase_rate": 0.07692307692307693,
+      "avg_death_percent": 71.74666595458984,
+      "recovery_success_rate": 0.5,
+      "avg_stock_duration": 2133.25,
+      "respawn_defense_rate": 1
+    },
+    "3": {
+      "neutral_win_ratio": 0.4782608695652174,
+      "opening_conversion_rate": 0.6,
+      "stage_control_ratio": 0.4786921894648596,
+      "openings_per_kill": 5,
+      "damage_per_opening": 17.69199981689453,
+      "avg_kill_percent": 71.74666595458984,
+      "edgeguard_success_rate": 0.5,
+      "tech_chase_rate": 0.3333333333333333,
+      "avg_death_percent": 113.86000569661458,
+      "recovery_success_rate": 0.5555555555555556,
+      "avg_stock_duration": 1706.6,
+      "respawn_defense_rate": 1
+    }
+  },
+  "rollback_source.slp": {
+    "1": {
+      "neutral_win_ratio": 0.5652173913043478,
+      "opening_conversion_rate": 0.5625,
+      "stage_control_ratio": 0.5081738158446276,
+      "openings_per_kill": 5.333333333333333,
+      "damage_per_opening": 25.343750953674316,
+      "avg_kill_percent": 113.86000569661458,
+      "edgeguard_success_rate": 0.4444444444444444,
+      "tech_chase_rate": 0.07692307692307693,
+      "avg_death_percent": 71.74666595458984,
+      "recovery_success_rate": 0.5,
+      "avg_stock_duration": 2133.25,
+      "respawn_defense_rate": 1
+    },
+    "3": {
+      "neutral_win_ratio": 0.4782608695652174,
+      "opening_conversion_rate": 0.6,
+      "stage_control_ratio": 0.4786921894648596,
+      "openings_per_kill": 5,
+      "damage_per_opening": 17.69199981689453,
+      "avg_kill_percent": 71.74666595458984,
+      "edgeguard_success_rate": 0.5,
+      "tech_chase_rate": 0.3333333333333333,
+      "avg_death_percent": 113.86000569661458,
+      "recovery_success_rate": 0.5555555555555556,
+      "avg_stock_duration": 1706.6,
+      "respawn_defense_rate": 1
+    }
+  },
   "tech_chase_window.slp": {
     "0": {
       "neutral_win_ratio": 0.7272727272727273,

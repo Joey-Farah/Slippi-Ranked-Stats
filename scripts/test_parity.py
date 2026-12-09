@@ -35,3 +35,12 @@ def test_benchmark_matches_app(fixture, port):
     want = EXPECTED[fixture][port]
     diffs = {k: (stats.get(k), v) for k, v in want.items() if not _close(stats.get(k), v)}
     assert not diffs, f"(benchmark, app) disagree: {diffs}"
+
+
+@pytest.mark.parametrize("port", sorted(EXPECTED.get("rollback_resend.slp", {})))
+def test_rollback_resends_change_nothing(port):
+    """rollback_resend.slp is rollback_source.slp with re-sent frame ranges inserted (see
+    scripts/make_rollback_fixture.py). Both parsers must keep one copy of each frame, so the app's
+    stats for it must equal the source's exactly; test_benchmark_matches_app then holds the
+    benchmark to the same numbers. Before read_game, the benchmark disagreed on 6 stats here."""
+    assert EXPECTED["rollback_resend.slp"][port] == EXPECTED["rollback_source.slp"][port]

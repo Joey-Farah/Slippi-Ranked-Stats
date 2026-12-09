@@ -774,6 +774,10 @@ function computeAdvancedStats(
       // On death, wait for opponent to enter then exit spawn states (10/11)
       // before starting the window — that's when they're actually actionable.
       if (prevOppStocksR >= 0 && opp.stocks < prevOppStocksR) {
+        // They died again inside the window without landing a hit: the window held. Dropping it
+        // here (sit counted, no success) scored an opponent's quick SD as a FAILED respawn
+        // defense; the benchmark judges the window on damage alone, which this matches.
+        if (respawnEnd !== NO_FRAME) respawnSuccess++;
         respawnAwaitingSpawn = true;
         respawnEnd = NO_FRAME;
       }
@@ -920,22 +924,18 @@ function parseEventStream(data: Uint8Array): StreamResult {
   // Sum of peak damage reached on each stock before loss — matches the Python
   // baseline pipeline's total-damage-dealt accumulator.
   const totalDamageTaken: Record<number, number> = {};
-  const damageThisStock: Record<number, number> = {};
   const actionFrames: Record<number, [number, number][]> = {};
   const lCancelSuccesses: Record<number, number> = {};
   const lCancelAttempts: Record<number, number> = {};
   const stockPercents: Record<number, number[]> = {};
-  const prevStocksTrack: Record<number, number> = {};
-  const prevPercentsTrack: Record<number, number> = {};
   const inputCounts: Record<number, number> = {};
   const prevButtons: Record<number, number> = {};
   const maxPreFrame: Record<number, number> = {}; // rollback guard: skip already-seen frames
   const defensiveOptions: Record<number, number> = {};
   const prevActionState: Record<number, number> = {};
   const frameData: Record<number, FrameSnapshot[]> = {};
-  // Follower (Nana) frames + a per-port running percent for her damage accrual.
+  // Follower (Nana) frames (her damage is summed from them after the rollback dedup).
   const followerFrameData: Record<number, FrameSnapshot[]> = {};
-  const prevFollowerPercent: Record<number, number> = {};
   let durationFrames = 0;
 
   while (pos < eventsEnd) {
@@ -1003,18 +1003,6 @@ function parseEventStream(data: Uint8Array): StreamResult {
           }
           prevActionState[port] = actionState;
 
-          // Stock transition: record percent at the frame before a stock was lost,
-          // and bank the peak damage this life into the per-port total.
-          if (prevStocksTrack[port] !== undefined && stocks < prevStocksTrack[port]) {
-            if (!stockPercents[port]) stockPercents[port] = [];
-            stockPercents[port].push(prevPercentsTrack[port] ?? percent);
-            totalDamageTaken[port] = (totalDamageTaken[port] ?? 0) + (damageThisStock[port] ?? 0);
-            damageThisStock[port] = 0;
-          } else {
-            damageThisStock[port] = percent;
-          }
-          prevStocksTrack[port] = stocks;
-          prevPercentsTrack[port] = percent;
         } else if (isFollower && port <= 3) {
           // Follower (Nana). Same payload layout as the leader; capture a snapshot
           // so conversion + edgeguard/recovery can see hits on Nana. Frames are
@@ -1028,15 +1016,6 @@ function parseEventStream(data: Uint8Array): StreamResult {
           const y           = view.getFloat32(ps + 13, false);
           if (!followerFrameData[port]) followerFrameData[port] = [];
           followerFrameData[port].push({ frame: frameNum, state: actionState, x, y, percent, stocks, lastHitBy: data[ps + 31] });
-
-          // Nana damage: sum positive percent deltas (drops at respawn ignored) into
-          // the SAME total as Popo, so damage_per_opening counts hits on Nana and a
-          // Nana kill shows up as a high-damage opening (implicitly rewarded).
-          const prevP = prevFollowerPercent[port];
-          if (prevP !== undefined && percent > prevP) {
-            totalDamageTaken[port] = (totalDamageTaken[port] ?? 0) + (percent - prevP);
-          }
-          prevFollowerPercent[port] = percent;
         }
       }
 
@@ -1072,11 +1051,6 @@ function parseEventStream(data: Uint8Array): StreamResult {
     pos += 1 + size;
   }
 
-  // Bank any residual damage on the stock the port was still alive on when the
-  // game ended (timeout / LRAS on a fresh stock yields 0, which is a no-op).
-  for (const port of Object.keys(damageThisStock).map(Number)) {
-    totalDamageTaken[port] = (totalDamageTaken[port] ?? 0) + (damageThisStock[port] ?? 0);
-  }
 
   // De-duplicate frameData: keep last occurrence of each frame number (handles rollback).
   // slippi-js stores frames in a Map keyed by frame number so rollback events naturally
@@ -1090,6 +1064,38 @@ function parseEventStream(data: Uint8Array): StreamResult {
     const seen = new Map<number, FrameSnapshot>();
     for (const snap of followerFrameData[port]) seen.set(snap.frame, snap);
     followerFrameData[port] = Array.from(seen.values()).sort((a, b) => a.frame - b.frame);
+  }
+
+  // Damage + stock-loss percents, from the DEDUPED frames. ⚠ These were accumulated during the
+  // raw walk above, which sees rollback re-sends: a rollback across a death replays the stock
+  // loss, so that stock's damage was banked twice (damage_per_opening ran high in ~2% of netplay
+  // player-games vs the benchmark). Derive anything stock- or percent-based from frameData.
+  for (const port of Object.keys(frameData).map(Number)) {
+    let total = 0; let thisStock = 0;
+    let prevStocks: number | undefined; let prevPct: number | undefined;
+    for (const snap of frameData[port]) {
+      if (prevStocks !== undefined && snap.stocks < prevStocks) {
+        (stockPercents[port] ??= []).push(prevPct ?? snap.percent);
+        total += thisStock;            // peak damage this life = percent on its last frame
+        thisStock = 0;
+      } else {
+        thisStock = snap.percent;
+      }
+      prevStocks = snap.stocks; prevPct = snap.percent;
+    }
+    totalDamageTaken[port] = total + thisStock;   // + the stock still alive at game end
+  }
+  // Nana damage: sum positive percent deltas (drops at respawn ignored) into the SAME total as
+  // Popo, so damage_per_opening counts hits on Nana and a Nana kill shows up as a high-damage
+  // opening (implicitly rewarded).
+  for (const port of Object.keys(followerFrameData).map(Number)) {
+    let prevP: number | undefined;
+    for (const snap of followerFrameData[port]) {
+      if (prevP !== undefined && snap.percent > prevP) {
+        totalDamageTaken[port] = (totalDamageTaken[port] ?? 0) + (snap.percent - prevP);
+      }
+      prevP = snap.percent;
+    }
   }
 
   return { matchId, stageId, gameEndMethod, lrasInitiator, finalStocks, totalDamageTaken, durationFrames, actionFrames, frameData, followerFrameData, lCancelSuccesses, lCancelAttempts, stockPercents, inputCounts, defensiveOptions };
