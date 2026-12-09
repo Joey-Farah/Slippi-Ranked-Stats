@@ -190,6 +190,13 @@ def _blast_kill(state, offstage, fd):
 STAGE_LEDGE_X = {2: 67.4, 3: 91.8, 8: 60.1, 28: 81.3, 31: 72.5, 32: 89.6}
 DEFAULT_LEDGE_X = 90.0
 
+# An offstage trip only counts toward edgeguard / recovery once the player has been offstage for
+# MORE than this many frames (or dies there) — shorter ones are landing-snap blips (a fall lands a
+# frame below y = 0), instant ledge grabs and pops back above the cutoff, not situations. No
+# timeout: a trip stays open until death or escape. Mirrors MIN_TRIP_FRAMES in slp_parser.ts,
+# which carries the measurements.
+MIN_TRIP_FRAMES = 5
+
 # Conversion detection (slippi-js: isDamaged || isGrabbed || isCommandGrabbed)
 # A conversion/opening starts when opponent enters any of these states.
 # RESET_FRAMES (45): frames of isInControl before the conversion ends.
@@ -353,10 +360,9 @@ def _follower_offstage_trips(states, xs, ys, ledge_x, is_edgeguard):
     totals. Death = present->null transition; her last present frame's position says
     whether she died offstage. is_edgeguard=True: death offstage = success. False
     (recovery): death offstage = counted failure; making it back = success. Blast
-    kills (one on-stage-origin knockback to the blast zone) are excluded. Mirrors
-    countFollowerTrips in slp_parser.ts."""
+    kills (one on-stage-origin knockback to the blast zone) and trips of MIN_TRIP_FRAMES
+    or less are excluded; no timeout. Mirrors countFollowerTrips in slp_parser.ts."""
     OFF_Y = -5.0
-    EG_WINDOW = 480
 
     def is_off(x, y):
         if x is None or y is None:
@@ -373,12 +379,11 @@ def _follower_offstage_trips(states, xs, ys, ledge_x, is_edgeguard):
         st = states[i]
         if st is None:
             if prev_i is not None:                      # present->null = Nana died here
-                if trip_open and is_off(prev_x, prev_y):
-                    if ko_active and ko_started_on:
-                        sit -= 1                         # blast kill → exclude trip
-                    elif is_edgeguard:
+                if trip_open and is_off(prev_x, prev_y) and not (ko_active and ko_started_on):
+                    sit += 1                             # blast kill → trip never counted
+                    if is_edgeguard:
                         success += 1                     # died offstage = edgeguard success
-                    # recovery: died offstage = failed recovery, already in sit
+                    # recovery: died offstage = failed recovery (in sit, not success)
                 trip_open = False
                 ko_active = False; prev_in_kb = False
                 prev_i = None
@@ -388,14 +393,13 @@ def _follower_offstage_trips(states, xs, ys, ledge_x, is_edgeguard):
         off = is_off(x, y)
         prev_off = (prev_x is not None) and is_off(prev_x, prev_y)
         if not trip_open and off and (prev_i is None or not prev_off):
-            sit += 1; trip_open = True; trip_start = i
-        if trip_open:
-            if (not off) or _made_it_back(int(st)):
+            trip_open = True; trip_start = i
+        if trip_open and ((not off) or _made_it_back(int(st))):
+            if i - trip_start > MIN_TRIP_FRAMES:
+                sit += 1
                 if not is_edgeguard:
                     success += 1                         # recovery: made it back
-                trip_open = False
-            elif i > trip_start + EG_WINDOW:
-                trip_open = False
+            trip_open = False
 
         in_kb = 75 <= int(st) <= 91
         if in_kb and not prev_in_kb:
@@ -405,7 +409,43 @@ def _follower_offstage_trips(states, xs, ys, ledge_x, is_edgeguard):
         prev_in_kb = in_kb
         prev_i = i; prev_x = x; prev_y = y
 
+    # Still offstage when the game ended (alive on the last frame): a situation with no
+    # escape, if it lasted long enough to be one. Mirrors slp_parser.ts.
+    if trip_open and prev_i == n - 1 and n - trip_start > MIN_TRIP_FRAMES:
+        sit += 1
     return sit, success
+
+
+def read_game(path: str):
+    """peppi.read_slippi, keeping only the FINAL copy of each frame, in frame order.
+
+    Netplay replays carry rollback re-sends: when a remote input arrives late, Slippi rewinds and
+    re-writes the frames it predicted, so the raw stream repeats frame numbers and runs backwards
+    (one 13.5k-frame ranked game held 17.5k frame records). peppi returns that raw stream, and
+    every stat here walks it as if it were the timeline: positions jump back and forth (extra
+    offstage trips and conversions), and deaths/windows are seen twice. The app parser keeps the
+    last copy of each frame — slippi-js semantics, the finalized one — so this does the same.
+
+    Measured 2026-12-09 over 300 of Joey's ranked games (62% had rollback frames): before this,
+    the two parsers disagreed on 10 of 12 benchmarked stats, up to 21% of player-games
+    (avg_stock_duration) and 15% (neutral_win_ratio); after, only damage_per_opening (2.2%) and
+    respawn_defense_rate (0.8%). Benchmarks built before this were scored on the raw stream.
+    """
+    from peppi_py._peppi import read_slippi as _read_raw
+    from peppi_py.game import End, Game, Start
+    from peppi_py.parse import dc_from_json, frames_from_sa
+    import pyarrow as pa
+
+    g = _read_raw(path, False)
+    frames = g.frames
+    if frames is not None:
+        ids = frames.field('id').to_numpy(zero_copy_only=False)
+        # np.unique over the REVERSED ids gives each id's last occurrence, already sorted by id.
+        uniq, first_in_rev = np.unique(ids[::-1], return_index=True)
+        if len(uniq) != len(ids):
+            frames = frames.take(pa.array(len(ids) - 1 - first_in_rev))
+    return Game(dc_from_json(Start, g.start), g.end and dc_from_json(End, g.end), g.metadata,
+                frames_from_sa(frames))
 
 
 def compute_game_stats(game, player_idx: int, opp_idx: int,
@@ -683,8 +723,9 @@ def compute_game_stats(game, player_idx: int, opp_idx: int,
     # Opens when the opponent goes offstage (|x| past the ledge, or y < -5).
     # Success = they die there. Dropped = they make it back (grounded OR ledge —
     # a ledge grab counts as recovered). A blast kill (death from one on-stage-
-    # origin knockback) is excluded from the stat entirely. 8 s timeout closes
-    # without a success. Overlapping dips collapsed to one trip (matches slp_parser.ts).
+    # origin knockback) or a trip of MIN_TRIP_FRAMES or less is excluded from the
+    # stat entirely. No timeout. Overlapping dips collapsed to one trip (matches
+    # slp_parser.ts).
     edgeguard_success_rate = None
     eg_sit = 0; eg_success = 0
     if o_x is not None and o_y is not None:
@@ -696,17 +737,20 @@ def compute_game_stats(game, player_idx: int, opp_idx: int,
                 fo = int(fo)
                 if fo < next_allowed:
                     continue
-                eg_sit += 1
-                ss = int(o_stocks[fo]); resolved = fo + 480
-                for fw in range(fo + 1, min(fo + 480, n_frames)):
+                ss = int(o_stocks[fo]); resolved = n_frames
+                # From fo itself, like slp_parser.ts, which can resolve a trip on its opening frame.
+                for fw in range(fo, n_frames):
                     if int(o_stocks[fw]) < ss:                         # died offstage
-                        if _blast_kill(o_state, o_offstage, fw):
-                            eg_sit -= 1                                 #   blast kill → exclude trip
-                        else:
-                            eg_success += 1                            #   real edgeguard
+                        if not _blast_kill(o_state, o_offstage, fw):
+                            eg_sit += 1; eg_success += 1                #   real edgeguard (blast kill → excluded)
                         resolved = fw; break
                     if (not o_offstage[fw]) or _made_it_back(int(o_state[fw])):  # dropped: back over stage / ledge
+                        if fw - fo > MIN_TRIP_FRAMES:
+                            eg_sit += 1
                         resolved = fw; break
+                else:                                                   # still offstage at game end
+                    if n_frames - fo > MIN_TRIP_FRAMES:
+                        eg_sit += 1
                 next_allowed = resolved
     # Ice Climbers opponent: fold Nana's independent offstage trips into the same
     # counters (death-by-absence). No-op when the opponent isn't Ice Climbers.
@@ -719,9 +763,10 @@ def compute_game_stats(game, player_idx: int, opp_idx: int,
     # ── Recovery success rate ────────────────────────────────────────────────
     # Mirror of edgeguard, from your side. Opens when you go offstage. Success =
     # you make it back (grounded OR ledge — a sweetspot ledge grab counts) before
-    # losing the stock. Failure = you died there, or 8 s passed without making it
-    # back. A blast kill (death from one on-stage-origin knockback) is excluded.
-    # Overlapping dips collapsed to one trip (matches slp_parser.ts).
+    # losing the stock. Failure = you died there (or the game ended with you still
+    # offstage). A blast kill (death from one on-stage-origin knockback) or a trip of
+    # MIN_TRIP_FRAMES or less is excluded. No timeout. Overlapping dips collapsed to
+    # one trip (matches slp_parser.ts).
     recovery_success_rate = None
     rec_sit = 0; rec_success = 0
     if p_x is not None and p_y is not None:
@@ -733,15 +778,19 @@ def compute_game_stats(game, player_idx: int, opp_idx: int,
                 fo = int(fo)
                 if fo < next_allowed:
                     continue
-                rec_sit += 1
-                ss = int(p_stocks[fo]); resolved = fo + 480
-                for fw in range(fo + 1, min(fo + 480, n_frames)):
+                ss = int(p_stocks[fo]); resolved = n_frames
+                for fw in range(fo, n_frames):
                     if int(p_stocks[fw]) < ss:                         # died offstage
-                        if _blast_kill(p_state, p_offstage, fw):
-                            rec_sit -= 1                                #   blast kill → exclude trip
-                        resolved = fw; break                           #   else: failed recovery (counted)
+                        if not _blast_kill(p_state, p_offstage, fw):
+                            rec_sit += 1                                #   failed recovery (blast kill → excluded)
+                        resolved = fw; break
                     if (not p_offstage[fw]) or _made_it_back(int(p_state[fw])):  # back over stage / on ledge
-                        rec_success += 1; resolved = fw; break
+                        if fw - fo > MIN_TRIP_FRAMES:
+                            rec_sit += 1; rec_success += 1
+                        resolved = fw; break
+                else:                                                   # still offstage at game end
+                    if n_frames - fo > MIN_TRIP_FRAMES:
+                        rec_sit += 1
                 next_allowed = resolved
     # Ice Climbers player: fold Nana's offstage trips (death-by-absence) into the
     # same counters — Nana dying offstage = a failed recovery. No-op for non-IC.
@@ -868,7 +917,7 @@ def process_both_ports(filepath: str) -> list[tuple[dict, str, str, int]]:
     Returns list of (stats_dict, player_char_name, opp_char_name, player_idx) tuples.
     """
     try:
-        game = peppi.read_slippi(filepath)
+        game = read_game(filepath)
     except BaseException:
         # peppi-py Rust panics propagate as pyo3_runtime.PanicException
         # (inherits BaseException, not Exception) on corrupted .slp files

@@ -196,6 +196,20 @@ const STAGE_LEDGE_X: Record<number, number> = {
 };
 const DEFAULT_LEDGE_X = 90;
 
+/** An offstage trip only counts toward edgeguard / recovery once the player has been offstage
+ *  for MORE than this many frames (or dies there). Shorter "trips" are not situations: 85% of
+ *  the trips opened while horizontally over the stage last 1–5 frames and end in a landing — a
+ *  fast fall or knockback lands one frame BELOW y = 0 before snapping to the floor, which reads
+ *  as y < OFFSTAGE_Y — or in an instant ledge grab or a pop back above the cutoff. Measured over
+ *  1,486 ranked games they were 38% of all edgeguard situations, each one a free miss for the
+ *  edgeguarder and a free success for the recoverer. No real offstage death resolved this fast
+ *  (every one took 21+ frames). Mirrored as MIN_TRIP_FRAMES in scripts/parse_hf_replays.py.
+ *
+ *  There is deliberately NO timeout: a trip stays open until they die or make it back. The old
+ *  8 s window closed long Peach/Puff floats unresolved, and a trip can only re-open on an
+ *  on→off transition, so the death that followed (a real edgeguard) was never counted. */
+const MIN_TRIP_FRAMES = 5;
+
 /** Hamming weight — counts set bits. Matches slippi-js countSetBits. */
 function countSetBits(x: number): number {
   let bits = x;
@@ -407,7 +421,8 @@ function computeConversionStats(
  *   isEdgeguard=false (player is IC):   a Nana death offstage = a counted failure
  *                                       (in sit, not success); making it back = success.
  * Blast kills (one on-stage-origin knockback to the blast zone) are excluded,
- * matching the Popo logic. ledgeX/OFFSTAGE_Y/EG_WINDOW mirror computeAdvancedStats.
+ * matching the Popo logic. A trip counts only past MIN_TRIP_FRAMES or on a death, and has no
+ * timeout — both mirror computeAdvancedStats.
  */
 function countFollowerTrips(
   follFrames: FrameSnapshot[],
@@ -416,7 +431,6 @@ function countFollowerTrips(
   lastGameFrame: number,
 ): { sit: number; success: number } {
   const OFFSTAGE_Y = -5;
-  const EG_WINDOW  = 480;
   const isOff = (s: FrameSnapshot) => Math.abs(s.x) > ledgeX || s.y < OFFSTAGE_Y;
 
   let sit = 0; let success = 0;
@@ -425,10 +439,10 @@ function countFollowerTrips(
   let koActive = false; let koStartedOn = false; let prevInKb = false;
 
   const died = (at: FrameSnapshot) => {
-    if (tripOpen && isOff(at)) {
-      if (koActive && koStartedOn) sit--;         // blast kill → exclude trip
-      else if (isEdgeguard)        success++;     // died offstage = edgeguard success
-      // recovery: died offstage = failed recovery, already counted in sit
+    if (tripOpen && isOff(at) && !(koActive && koStartedOn)) {  // blast kill → trip never counted
+      sit++;
+      if (isEdgeguard) success++;                 // died offstage = edgeguard success
+      // recovery: died offstage = failed recovery (in sit, not success)
     }
     tripOpen = false;
     koActive = false; prevInKb = false;           // reset run tracking across the death gap
@@ -440,15 +454,14 @@ function countFollowerTrips(
 
     const off = isOff(snap);
     if (!tripOpen && off && (prev === null || !isOff(prev))) {
-      sit++; tripOpen = true; tripStart = snap.frame;
+      tripOpen = true; tripStart = snap.frame;
     }
-    if (tripOpen) {
-      if (!off || madeItBack(snap.state)) {
+    if (tripOpen && (!off || madeItBack(snap.state))) {
+      if (snap.frame - tripStart > MIN_TRIP_FRAMES) {
+        sit++;
         if (!isEdgeguard) success++;              // recovery: made it back = success
-        tripOpen = false;                         // edgeguard: dropped (no success)
-      } else if (snap.frame > tripStart + EG_WINDOW) {
-        tripOpen = false;                         // timed out
-      }
+      }                                           // edgeguard: dropped (no success)
+      tripOpen = false;
     }
 
     // Knockback-run tracking (feeds the blast-kill check on the next death gap).
@@ -460,6 +473,9 @@ function countFollowerTrips(
     prev = snap;
   }
   if (prev !== null && prev.frame < lastGameFrame) died(prev);   // died and never came back
+  // Still offstage when the game ended: a situation with no escape (edgeguard: no success;
+  // recovery: a failure), if it lasted long enough to be one.
+  else if (tripOpen && lastGameFrame - tripStart + 1 > MIN_TRIP_FRAMES) sit++;
   return { sit, success };
 }
 
@@ -576,7 +592,6 @@ function computeAdvancedStats(
 
   const OFFSTAGE_Y     = -5;
   const LEDGE_X        = STAGE_LEDGE_X[stageId] ?? DEFAULT_LEDGE_X;
-  const EG_WINDOW      = 480; // 8 s
   const TC_WINDOW      =  45; // 0.75 s
   const TC_HIT_DMG     =   3;
   const RESPAWN_WINDOW = 120; // 2 s after opponent becomes actionable
@@ -609,8 +624,10 @@ function computeAdvancedStats(
   // = |x| beyond the stage ledge OR y below it. A trip is EXCLUDED from both
   // stats if it ended in a "blast kill": one continuous knockback that began
   // on-stage (the launching hit carried them to the blast zone — no edgeguard
-  // needed). prevPOff/prevOppOff track on→off transitions; the *Ko* vars track
-  // the current knockback run and whether it started on-stage.
+  // needed), or if it resolved within MIN_TRIP_FRAMES. Trips are only added to
+  // the sit counts when they resolve, so an excluded one never touches them.
+  // prevPOff/prevOppOff track on→off transitions; the *Ko* vars track the
+  // current knockback run and whether it started on-stage.
   let egSit = 0; let egSuccess = 0;
   let egFrame = NO_FRAME; let egStocks = -1;
   let prevOppOff = false;
@@ -730,18 +747,20 @@ function computeAdvancedStats(
       // ── Edgeguard ──────────────────────────────────────────────────────
       // Opens when the opponent goes offstage. Success = they die there.
       // Dropped = they make it back (grounded OR ledge — a ledge grab counts as
-      // recovered). A blast kill (death from one on-stage-origin knockback) is
-      // excluded from the stat entirely. 8 s timeout closes without a success.
+      // recovered). A blast kill (death from one on-stage-origin knockback) or a
+      // trip of MIN_TRIP_FRAMES or less is excluded from the stat entirely. No
+      // timeout (see MIN_TRIP_FRAMES).
       const oppOff = Math.abs(opp.x) > LEDGE_X || opp.y < OFFSTAGE_Y;
-      if (egFrame === NO_FRAME && oppOff && !prevOppOff) { egSit++; egFrame = snap.frame; egStocks = opp.stocks; }
+      if (egFrame === NO_FRAME && oppOff && !prevOppOff) { egFrame = snap.frame; egStocks = opp.stocks; }
       if (egFrame !== NO_FRAME) {
         if (opp.stocks < egStocks) {                                 // died offstage
-          if (oKoActive && oKoStartedOn) egSit--;                    //   blast kill → exclude trip
-          else                           egSuccess++;                //   real edgeguard
+          if (!(oKoActive && oKoStartedOn)) { egSit++; egSuccess++; } //   real edgeguard (blast kill → excluded)
           egFrame = NO_FRAME;
         }
-        else if (!oppOff || madeItBack(opp.state)) { egFrame = NO_FRAME; } // dropped: back over stage / on ledge
-        else if (snap.frame > egFrame + EG_WINDOW) { egFrame = NO_FRAME; } // timed out
+        else if (!oppOff || madeItBack(opp.state)) {                 // dropped: back over stage / on ledge
+          if (snap.frame - egFrame > MIN_TRIP_FRAMES) egSit++;
+          egFrame = NO_FRAME;
+        }
       }
       prevOppOff = oppOff;
 
@@ -778,18 +797,20 @@ function computeAdvancedStats(
     // ── Recovery ───────────────────────────────────────────────────────────
     // Mirror of edgeguard, from your side. Opens when you go offstage. Success =
     // you make it back (grounded OR ledge — a sweetspot ledge grab counts) before
-    // losing the stock. Failure = you died there, or 8 s passed without making it
-    // back. A blast kill (death from one on-stage-origin knockback) is excluded —
-    // you never got the chance to recover.
+    // losing the stock. Failure = you died there (or the game ended with you still
+    // offstage). A blast kill (death from one on-stage-origin knockback) is excluded —
+    // you never got the chance to recover — and so is a trip of MIN_TRIP_FRAMES or less.
     const pOff = Math.abs(snap.x) > LEDGE_X || snap.y < OFFSTAGE_Y;
-    if (recFrame === NO_FRAME && pOff && !prevPOff) { recSit++; recFrame = snap.frame; recStocks = snap.stocks; }
+    if (recFrame === NO_FRAME && pOff && !prevPOff) { recFrame = snap.frame; recStocks = snap.stocks; }
     if (recFrame !== NO_FRAME) {
       if (snap.stocks < recStocks) {                            // died offstage
-        if (pKoActive && pKoStartedOn) recSit--;                //   blast kill → exclude trip
-        recFrame = NO_FRAME;                                          //   else: failed recovery (counted)
+        if (!(pKoActive && pKoStartedOn)) recSit++;             //   failed recovery (blast kill → excluded)
+        recFrame = NO_FRAME;
       }
-      else if (!pOff || madeItBack(snap.state))   { recSuccess++; recFrame = NO_FRAME; } // made it back over stage / on ledge
-      else if (snap.frame > recFrame + EG_WINDOW) {               recFrame = NO_FRAME; } // timed out
+      else if (!pOff || madeItBack(snap.state)) {               // made it back over stage / on ledge
+        if (snap.frame - recFrame > MIN_TRIP_FRAMES) { recSit++; recSuccess++; }
+        recFrame = NO_FRAME;
+      }
     }
     prevPOff = pOff;
 
@@ -818,6 +839,12 @@ function computeAdvancedStats(
   // score it safe (as the benchmark does) rather than leaving it counted but never resolved,
   // which silently read as a failure.
   if (respawnEnd !== NO_FRAME) respawnSuccess++;
+
+  // A trip still open at game end never resolved: it counts as a situation with no escape
+  // (edgeguard: no success; recovery: a failure), if it lasted long enough to be one.
+  const lastFrame = playerFrames.at(-1)!.frame;
+  if (egFrame  !== NO_FRAME && lastFrame - egFrame  + 1 > MIN_TRIP_FRAMES) egSit++;
+  if (recFrame !== NO_FRAME && lastFrame - recFrame + 1 > MIN_TRIP_FRAMES) recSit++;
 
   // Always push the final stock (from last death/game-start to last frame).
   // This handles both the "never died" case and the common case where the last

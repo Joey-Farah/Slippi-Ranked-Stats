@@ -1,3 +1,37 @@
+## ⚠ SESSION HANDOFF — 2026-12-09 (EDGEGUARD/RECOVERY FIX + BENCHMARK ROLLBACK FIX — BANKED, NEEDS RESCAN)
+
+Joey's report: 0% edgeguard in a set he won vs RYBT#0 (Falco vs Peach, 2026-12-08). 9 of his
+10 kills were genuinely on-stage kills (correctly excluded), but one real edgeguard was lost to
+the **8 s trip timeout** (Peach floated 9 s, got hit, fell to the bottom blastzone; a trip only
+re-opens on an on→off transition, so nothing was open at the death). Measured over 1,486 of his
+ranked games: that bug drops only 0.45% of edgeguards — not worth a release alone. But **38% of
+all edgeguard "situations" were fake**: 1–5-frame trips opened while horizontally over the stage
+(a fall lands one frame below y = 0 before snapping to the floor, reading as y < −5), each a
+free miss for the edgeguarder and a free success for the recoverer.
+
+**Fixed in both parsers** (`slp_parser.ts` + `parse_hf_replays.py`, follower/Nana paths too):
+no timeout (trip stays open until death or escape); a trip counts only once offstage for
+**> `MIN_TRIP_FRAMES` (5)** frames, or on a death. Effect on Joey's games: edgeguard mean
+10.1% → 19.1%, recovery 89.5% → 80.2%. `GRADING_LOGIC_VERSION` 8→9, `PARSER_STATS_VERSION` 1→2.
+
+**Found while verifying — bigger than the original bug: the benchmark scanner never deduped
+rollback frames.** peppi returns netplay replays' raw stream (rollback re-sends repeat frame
+numbers and run backwards — one 13.5k-frame game had 17.5k records), and every stat walked it as
+the timeline. 62% of Joey's ranked games have them; before the fix the parsers disagreed on 10
+of 12 benchmarked stats (avg_stock_duration 21% of player-games, neutral_win_ratio 15%, OPK /
+D/O / conversion ~8%). **So every netplay game in the current benchmark (ranked dataset + Lunar,
+most of the 2.9M) was scored on polluted frames.** New `read_game()` in `parse_hf_replays.py`
+keeps the last copy of each frame (= the app / slippi-js), used by `process_both_ports` and
+`test_parity.py`. After: edgeguard + recovery agree on 600/600 player-games over 300 real games.
+
+⚠ **DO NOT RELEASE until `scripts/run_rescan.py` has rebuilt the benchmarks** — the app's new
+edgeguard/recovery numbers scored against the old distribution would skew every grade.
+The 8 parity fixtures are public v3.7 replays with no rollback frames, so `test_parity.py` can't
+catch a regression of the dedup — a netplay fixture (public, no connect codes) is worth adding.
+Remaining known disagreements after dedup (pre-existing, NOT investigated): app
+`damage_per_opening` runs higher in 2.2% of player-games; benchmark `respawn_defense_rate` reads
+1.0 where the app reads 0.33–0.67 in 0.8%.
+
 ## ⚠ SESSION HANDOFF — 2026-12-01 (v1.16.1: INPUT VIEWER SHOWED THE OPPONENT — RELEASED)
 
 **Released as v1.16.1 without the live Windows netplay test** (Joey's call: ship on the logic +

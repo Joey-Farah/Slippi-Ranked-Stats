@@ -179,7 +179,9 @@ export const PARSER_CAPABILITY_VERSION = 2;
 // wrong. `scripts/test_parity.py` is the existing guard on parser stat changes; keep it green.
 //   1 — GRADING_LOGIC_VERSION 8 era: parser-parity fixes (pre-GO frame sentinel,
 //       respawn-defense window, Nana final death)
-export const PARSER_STATS_VERSION = 1;
+//   2 — GRADING_LOGIC_VERSION 9: edgeguard/recovery trips (no 8 s timeout, <=5-frame trips
+//       excluded)
+export const PARSER_STATS_VERSION = 2;
 
 let _scanCancelled = false;
 export function cancelScan() { _scanCancelled = true; }

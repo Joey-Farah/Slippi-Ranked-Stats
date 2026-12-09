@@ -11,7 +11,6 @@ import os
 import pytest
 
 import parse_hf_replays as P
-import peppi_py as peppi
 
 DIR = os.path.join(os.path.dirname(__file__), "parity_fixtures")
 with open(os.path.join(DIR, "expected.json"), encoding="utf-8") as fh:
@@ -29,7 +28,7 @@ def _close(a, b):
 @pytest.mark.parametrize("fixture,port", CASES)
 def test_benchmark_matches_app(fixture, port):
     path = os.path.join(DIR, fixture)
-    game = peppi.read_slippi(path)
+    game = P.read_game(path)
     players = [p for p in game.start.players if p is not None]
     idx = [int(p.port.value) for p in players].index(int(port))
     stats = P.compute_game_stats(game, idx, 1 - idx, P.follower_frame_numbers(path))
