@@ -43,6 +43,17 @@ signed link → `lunar_ingest.py` (now defaults to v4; run overnight, XMP/RGB to
 `run_rescan.py --build` (carries v3's non-legal exclusions by filename, builds, regens) →
 regrade Joey's sets in `tauri dev` → release.
 
+**Grade-impact harness (Windows, local-only):** `src/lib/__regradecmp.test.ts` (in
+`.git/info/exclude`) re-parses each stored ranked set's replays with the CURRENT parser and grades
+against the INSTALLED benchmarks, mirroring `GradeHistory.svelte`; skips unless `REGRADECMP_DIR`
+holds a `sets.json` (exported from `JOEY_870.db`: set_grades + game filepaths). Validated: the
+pre-change code reproduces **1,074/1,074** stored grades exactly. **New parser + OLD benchmarks**
+(i.e. releasing without the rescan): overall 69.67 → 68.49, **Defense −11.0** (recovery score
+−31.6), Punish +2.5 (edgeguard +17.9), 93 letters down / 9 up — that's the blocker, measured.
+Rerun with the v4 benchmarks after `--build` to get the real release numbers.
+⚠ Don't junction `node_modules` into a scratch worktree: `git worktree remove --force` deleted
+through it on 2026-12-09 (restored with `npm ci`).
+
 ## ⚠ SESSION HANDOFF — 2026-12-01 (v1.16.1: INPUT VIEWER SHOWED THE OPPONENT — RELEASED)
 
 **Released as v1.16.1 without the live Windows netplay test** (Joey's call: ship on the logic +
