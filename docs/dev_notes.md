@@ -28,9 +28,20 @@ keeps the last copy of each frame (= the app / slippi-js), used by `process_both
 edgeguard/recovery numbers scored against the old distribution would skew every grade.
 The 8 parity fixtures are public v3.7 replays with no rollback frames, so `test_parity.py` can't
 catch a regression of the dedup — a netplay fixture (public, no connect codes) is worth adding.
-Remaining known disagreements after dedup (pre-existing, NOT investigated): app
-`damage_per_opening` runs higher in 2.2% of player-games; benchmark `respawn_defense_rate` reads
-1.0 where the app reads 0.33–0.67 in 0.8%.
+**Later the same day — both leftover disagreements fixed (app side):** the app banked a stock's
+damage twice when a rollback replayed the death (raw-stream accumulation; now derived from the
+deduped frames), and scored an opponent's SD inside the respawn window as a failed respawn
+defense. App vs benchmark now agree on all 12 stats over 600 real player-games (8 one-frame
+edge cases in a further 2,302). New `rollback_resend.slp` parity fixture (public v3.7 replay with
+re-sent frame ranges, `scripts/make_rollback_fixture.py`) pins the dedup in both parsers.
+
+**v4 rescan in progress (Windows machine):** `run_rescan.py` now writes `raw_stats_v4.sqlite`
+(ranked → v3.7 → row dedup, then STOPS for Lunar). Pilot (196 small tarballs, 10k games) vs v3 on
+the same games: edgeguard 8.7→13.7%, recovery 90.7→85.8%, avg_stock_duration −7%, smaller moves
+elsewhere. Full ranked + v3.7 started 2026-12-09 evening. **Next:** Joey supplies a fresh Lunar
+signed link → `lunar_ingest.py` (now defaults to v4; run overnight, XMP/RGB tools off) →
+`run_rescan.py --build` (carries v3's non-legal exclusions by filename, builds, regens) →
+regrade Joey's sets in `tauri dev` → release.
 
 ## ⚠ SESSION HANDOFF — 2026-12-01 (v1.16.1: INPUT VIEWER SHOWED THE OPPONENT — RELEASED)
 
