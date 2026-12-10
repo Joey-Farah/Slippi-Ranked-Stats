@@ -1,5 +1,10 @@
 ## ⚠ SESSION HANDOFF — 2026-12-09 (EDGEGUARD/RECOVERY FIX + BENCHMARK ROLLBACK FIX — BANKED, NEEDS RESCAN)
 
+> **⚠ BEFORE ANY RESCAN: log in to HuggingFace with a token** (`.venv/Scripts/hf.exe auth whoami`;
+> if "Not logged in", get a read token from Joey and run `hf.exe auth login --token …`). Tokens do
+> NOT travel between machines. On 2026-12-10 the v4 scan ran anonymously for ~18 h and HF throttled
+> it to ~2 MB/s (6-day ETA); with a token it ran at ~112 MB/s.
+
 Joey's report: 0% edgeguard in a set he won vs RYBT#0 (Falco vs Peach, 2026-12-08). 9 of his
 10 kills were genuinely on-stage kills (correctly excluded), but one real edgeguard was lost to
 the **8 s trip timeout** (Peach floated 9 s, got hit, fell to the bottom blastzone; a trip only
