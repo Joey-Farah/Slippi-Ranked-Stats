@@ -29,6 +29,7 @@ TestingSLPFiles/
 .vercel
 .env*
 scripts/raw_stats_v3.sqlite*
+scripts/raw_stats_v4.sqlite*
 scripts/lunar_checkpoint.json
 scripts/*.zip.checkpoint.json
 scripts/lunar_*.checkpoint.json
