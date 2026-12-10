@@ -46,7 +46,9 @@ USER_AGENT = "SlippiRankedStats-benchmarks/1.0 (github.com/Joey-Farah/Slippi-Ran
 LINK_REUSE_S = 50 * 60      # signed links last an hour
 LINKS_PER_DAY = 2
 
-DEFAULT_DB = os.path.join(HERE, "raw_stats_v3.sqlite")
+# v4 (2026-12-09): ranked + v3.7 are scanned into it first by run_rescan.py (rollback dedup +
+# new edgeguard/recovery trips); v3 is the previous build and is never modified.
+DEFAULT_DB = os.path.join(HERE, "raw_stats_v4.sqlite")
 # A single replay parses in well under a second; this only fires when its worker died.
 WORKER_TIMEOUT_S = 120
 SEED_DB = os.path.join(HERE, "raw_stats_v2.sqlite")
@@ -376,7 +378,11 @@ def check_disk(paths, min_free_gb):
 
 
 def prepare_db(db_path):
-    """The new sidecar starts as a copy of v2 (v2 is never modified), minus its duplicate games."""
+    """The new sidecar starts as a copy of v2 (v2 is never modified), minus its duplicate games.
+    v4 is different: run_rescan.py creates and de-duplicates it, and seeding it from v2 would mix
+    old-parser rows in — so a missing v4 is an error, not a seed."""
+    if not os.path.exists(db_path) and os.path.basename(db_path) == "raw_stats_v4.sqlite":
+        raise SystemExit(f"{db_path} doesn't exist — run scripts/run_rescan.py first (ranked + v3.7)")
     if not os.path.exists(db_path):
         if not os.path.exists(SEED_DB):
             raise SystemExit(f"{db_path} doesn't exist and there's no {SEED_DB} to seed it from")

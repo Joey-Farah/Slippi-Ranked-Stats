@@ -8,11 +8,20 @@ Overnight benchmark rescan — the whole pipeline in one command, safe to re-run
 Steps (each resumable — just run the same command again after any interruption):
   1. ranked scan  (erickfm/melee-ranked-replays, 934 tarballs, ~1.43 TB) -> DB
   2. v3.7 scan    (erickfm/slippi-public-dataset-v3.7, all characters)   -> DB
-  3. build scripts/grade_baselines.json from the DB
-  4. regen src/lib/grade-benchmarks.ts
+  3. drop duplicate rows (v3.7 files each game under every player's character folder)
+  -- then STOP: add Lunar with lunar_ingest.py --db scripts/raw_stats_v4.sqlite --
+  4. (--build) carry v3's non-legal-stage exclusions over, by filename
+  5. (--build) build scripts/grade_baselines.json from the DB
+  6. (--build) regen src/lib/grade-benchmarks.ts
 
-Writes to a NEW sidecar, scripts/raw_stats_v2.sqlite — the July raw_stats.sqlite is never
-touched. On the very first run, any existing scan checkpoints (which would mark July's work as
+Writes to a NEW sidecar, scripts/raw_stats_v4.sqlite — earlier sidecars (v2: Oct ranked+v3.7,
+v3: + Lunar) are never touched. v4 (2026-12-09) re-parses everything with rollback-frame dedup
+(`read_game`) and the new edgeguard/recovery trips; Lunar is added afterwards by
+`lunar_ingest.py --db scripts/raw_stats_v4.sqlite` (needs a fresh signed link from Joey).
+
+    <venv python> scripts/run_rescan.py --pilot 3  # first 3 ranked tarballs only, then stop
+
+On the very first run, any existing scan checkpoints (which would mark July's work as
 already done and make the scan skip everything) are moved into scripts/logs/ first.
 
 Logs: scripts/logs/rescan_*.log. Keeps the machine awake while running (macOS caffeinate /
@@ -30,10 +39,12 @@ import time
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SCRIPTS)
 LOGS = os.path.join(SCRIPTS, "logs")
-DB = os.path.join(SCRIPTS, "raw_stats_v2.sqlite")
-STARTED = os.path.join(LOGS, "rescan_v2.started")
+DB = os.path.join(SCRIPTS, "raw_stats_v4.sqlite")
+STARTED = os.path.join(LOGS, "rescan_v4.started")
 CHECKPOINT_GLOBS = ["parse_ranked_checkpoint.json", "parse_hf_checkpoint*.json",
-                    "parse_hf_global_checkpoint.json"]
+                    "parse_hf_global_checkpoint.json",
+                    # Lunar's byte-offset checkpoints would make the v4 Lunar pass skip everything.
+                    "lunar_*.checkpoint.json"]
 PEPPI_VERSION = "0.8.6"   # the follower (Nana) realignment is written against this
 
 
@@ -113,9 +124,9 @@ def first_run_setup():
     """Move July's checkpoints aside exactly once, so this run starts from zero but resumes
     from its OWN checkpoints on every later invocation."""
     if os.path.exists(STARTED):
-        log("resuming the v2 rescan (checkpoints kept)")
+        log("resuming the v4 rescan (checkpoints kept)")
         return
-    backup = os.path.join(LOGS, f"checkpoints_before_v2_{time.strftime('%Y%m%d_%H%M%S')}")
+    backup = os.path.join(LOGS, f"checkpoints_before_v4_{time.strftime('%Y%m%d_%H%M%S')}")
     moved = []
     for pattern in CHECKPOINT_GLOBS:
         for path in glob.glob(os.path.join(SCRIPTS, pattern)):
@@ -126,6 +137,38 @@ def first_run_setup():
         log(f"moved old checkpoints to {backup}: {', '.join(moved)}")
     with open(STARTED, "w") as fh:
         fh.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+
+
+DEDUPED = os.path.join(LOGS, "rescan_v4.deduped")
+EXCLUSIONS_FROM = os.path.join(SCRIPTS, "raw_stats_v3.sqlite")
+
+
+def dedup_once():
+    """One row per game. v3's copy of this happened inside lunar_ingest's prepare_db, which only
+    runs when it SEEDS a new DB — v4 already exists by then, so it has to happen here."""
+    if os.path.exists(DEDUPED):
+        return
+    sys.path.insert(0, SCRIPTS)
+    from lunar_ingest import drop_duplicate_rows
+    drop_duplicate_rows(DB)
+    with open(DEDUPED, "w") as fh:
+        fh.write(time.strftime("%Y-%m-%d %H:%M:%S\n"))
+
+
+def carry_exclusions():
+    """v3's benchmark_excluded (13,773 non-legal-stage Lunar games, matched against Lunar's API —
+    scripts/lunar_nonlegal_*.py) is keyed by filename, which v4 reproduces, so copy it rather
+    than re-running the match."""
+    import sqlite3
+    con = sqlite3.connect(DB)
+    con.execute("CREATE TABLE IF NOT EXISTS benchmark_excluded (filename TEXT PRIMARY KEY, reason TEXT)")
+    con.execute(f"ATTACH 'file:{EXCLUSIONS_FROM}?mode=ro' AS v3")
+    with con:
+        n = con.execute("INSERT OR IGNORE INTO benchmark_excluded SELECT * FROM v3.benchmark_excluded").rowcount
+    hit = con.execute("SELECT COUNT(DISTINCT filename) FROM games WHERE filename IN "
+                      "(SELECT filename FROM benchmark_excluded)").fetchone()[0]
+    con.close()
+    log(f"carried {n:,} exclusions from v3; {hit:,} of them match v4 games")
 
 
 # parse_hf_replays.py's stall watchdog hard-exits with this code when a download freezes
@@ -171,6 +214,11 @@ def step(name, args):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--check", action="store_true", help="preflight only")
+    ap.add_argument("--build", action="store_true",
+                    help="after the Lunar ingest: carry exclusions over, build baselines, regen")
+    ap.add_argument("--pilot", type=int, default=0,
+                    help="scan only the N smallest ranked tarballs into the v4 DB, then stop "
+                         "(the full run later resumes from them)")
     args = ap.parse_args()
 
     os.makedirs(LOGS, exist_ok=True)
@@ -184,13 +232,24 @@ def main():
     try:
         first_run_setup()
         scan = os.path.join("scripts", "parse_hf_replays.py")
+        if args.pilot:
+            step("ranked", [scan, "--dataset", "ranked", "--db", DB,
+                            "--limit-tarballs", str(args.pilot)])
+            log(f"PILOT DONE ({args.pilot} tarballs) — compare against v3 before the full run")
+            return
+        if args.build:
+            carry_exclusions()
+            step("baselines", [scan, "--dataset", "db", "--db", DB,
+                               "--output", os.path.join(SCRIPTS, "grade_baselines.json")])
+            step("regen", [os.path.join("scripts", "regen_benchmarks.py")])
+            log("ALL DONE — review `git diff --stat`, then hand back to Claude to validate")
+            return
         step("ranked", [scan, "--dataset", "ranked", "--db", DB])
         step("v37", [scan, "--dataset", "v37", "--character", "ALL", "--dl-workers", "8",
                      "--db", DB, "--output", os.path.join(LOGS, "v37_only_baselines.json")])
-        step("baselines", [scan, "--dataset", "db", "--db", DB,
-                           "--output", os.path.join(SCRIPTS, "grade_baselines.json")])
-        step("regen", [os.path.join("scripts", "regen_benchmarks.py")])
-        log("ALL DONE — review `git diff --stat`, then hand back to Claude to validate")
+        dedup_once()
+        log("RANKED + v3.7 DONE — next: lunar_ingest.py --db scripts/raw_stats_v4.sqlite "
+            "(needs a fresh signed link), then run_rescan.py --build")
     finally:
         release()
 
