@@ -237,12 +237,19 @@ class LunarBundle:
     def index(self):
         os.makedirs(LOGS, exist_ok=True)
         cache = os.path.join(LOGS, f"lunar_cd_{self.bundle}")
+        # Lunar rebuilds the snapshot now and then (2026-12: every cached offset was wrong), so the
+        # cached index is only trusted while the zip is the same size it was when cached.
+        with self._get(0, 0) as r:
+            total = int(r.headers["Content-Range"].split("/")[1])
+        meta = None
         if os.path.exists(cache + ".json") and os.path.exists(cache + ".bin"):
             meta = json.load(open(cache + ".json"))
+            if meta.get("total") != total:
+                log(f"snapshot changed ({meta.get('total')} -> {total} bytes); re-reading its index")
+                meta = None
+        if meta is not None:
             cd = open(cache + ".bin", "rb").read()
         else:
-            with self._get(0, 0) as r:
-                total = int(r.headers["Content-Range"].split("/")[1])
             with self._get(max(0, total - 65536), total - 1) as r:
                 tail = r.read()
             loc = tail.rfind(b"PK\x06\x07")
@@ -257,7 +264,7 @@ class LunarBundle:
             with self._get(cd_off, cd_off + cd_size - 1) as r:
                 cd = r.read()
             open(cache + ".bin", "wb").write(cd)
-            meta = {"cd_off": cd_off, "cd_size": cd_size}
+            meta = {"cd_off": cd_off, "cd_size": cd_size, "total": total}
             json.dump(meta, open(cache + ".json", "w"))
         return parse_central_directory(cd), meta["cd_off"]
 
