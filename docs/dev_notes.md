@@ -4,6 +4,13 @@
 > if "Not logged in", get a read token from Joey and run `hf.exe auth login --token …`). Tokens do
 > NOT travel between machines. On 2026-12-10 the v4 scan ran anonymously for ~18 h and HF throttled
 > it to ~2 MB/s (6-day ETA); with a token it ran at ~112 MB/s.
+>
+> **v4 rescan status (2026-12-11 13:24):** ranked + v3.7 DONE (1,882,055 rows after dedup). Lunar
+> ingest ~half done (1.19M replays added), stopped on the 2-links/day limit with 16 chunks parked.
+> Next link ~10:05 CST 2026-12-12. Resume: `.venv/Scripts/python.exe -u scripts/lunar_ingest.py
+> --workers 16 --connections 16 >> scripts/logs/lunar_ingest_v4.log 2>&1` (~3.7 h), then
+> `run_rescan.py --build`, then the regrade comparison. Lunar rebuilt its snapshot since October
+> (3.42M entries); the index cache now revalidates by zip size (`027dea4`).
 
 Joey's report: 0% edgeguard in a set he won vs RYBT#0 (Falco vs Peach, 2026-12-08). 9 of his
 10 kills were genuinely on-stage kills (correctly excluded), but one real edgeguard was lost to
