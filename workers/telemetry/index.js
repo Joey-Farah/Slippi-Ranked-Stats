@@ -221,8 +221,20 @@ function timingSafeEqual(a, b) {
 // The binding is optional so a local run without it still works.
 async function limited(limiter, request) {
   if (!limiter) return false;
-  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
-  return !(await limiter.limit({ key: ip })).success;
+  const client = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
+  return !(await limiter.limit({ key: client })).success;
+}
+
+// The rate-limit key for a client address: IPv4 as is, IPv6 by its /64, since one user is routinely
+// handed a whole /64 and could otherwise use a fresh address per request. Same as billing's rateBucket.
+function ipBucket(ip) {
+  if (!ip.includes(":")) return ip;
+  if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1); // IPv4-mapped
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
 }
 
 function tooManyAttempts() {

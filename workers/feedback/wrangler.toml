@@ -7,8 +7,9 @@ compatibility_date = "2024-01-01"
 #   wrangler secret put DISCORD_WEBHOOK_URL      (→ #suggestion-box)
 #   wrangler secret put DISCORD_BUG_WEBHOOK_URL  (→ #bug-reports)
 
-# 3 messages/min per IP. Without it, one script can flood the public Discord channels and push the
-# account past its free-plan daily request quota, which stops billing too (see CLAUDE.md, D1 budget).
+# 3 messages/min per client (IPv6 by its /64), so one script can't flood the public Discord
+# channels. Counts per Cloudflare location. A rejected (429) request still counts toward the
+# account's daily Workers request quota; only a WAF rule on a custom domain stops that.
 [[ratelimits]]
 name = "FEEDBACK_LIMITER"
 namespace_id = "2001"

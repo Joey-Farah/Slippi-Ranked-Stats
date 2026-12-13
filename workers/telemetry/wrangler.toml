@@ -7,12 +7,14 @@ binding = "DB"
 database_name = "srs-telemetry"
 database_id = "3905d5a3-41a6-4f0e-bb9b-a1bb6d6bad23"
 
-# Per-IP limits. /ping writes a D1 row per request, and the D1 write quota is account-wide, shared
-# with srs-billing. 60/min leaves room for a tournament venue's setups behind one NAT.
+# Per-client limits (IPv6 by its /64), counted per Cloudflare location. /ping writes 3 D1 rows per
+# request (the row and two indexes), and the free plan's 100k rows written/day is account-wide,
+# shared with srs-billing: at 10/min one client tops out near 43k rows a day. Raise it only with the
+# Workers Paid plan or with telemetry moved off this account.
 [[ratelimits]]
 name = "PING_LIMITER"
 namespace_id = "2002"
-simple = { limit = 60, period = 60 }
+simple = { limit = 10, period = 60 }
 
 # Dashboard token guesses (/login and the ?key= unlock on /stats and /installs).
 [[ratelimits]]
