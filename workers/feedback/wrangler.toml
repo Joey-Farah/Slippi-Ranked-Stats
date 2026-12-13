@@ -6,3 +6,11 @@ compatibility_date = "2024-01-01"
 # Set secrets via:
 #   wrangler secret put DISCORD_WEBHOOK_URL      (→ #suggestion-box)
 #   wrangler secret put DISCORD_BUG_WEBHOOK_URL  (→ #bug-reports)
+
+# 3 messages/min per client (IPv6 by its /64), so one script can't flood the public Discord
+# channels. Counts per Cloudflare location. A rejected (429) request still counts toward the
+# account's daily Workers request quota; only a WAF rule on a custom domain stops that.
+[[ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "2001"
+simple = { limit = 3, period = 60 }

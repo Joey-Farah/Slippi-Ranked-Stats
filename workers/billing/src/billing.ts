@@ -28,17 +28,36 @@ type SessionLookup =
   | { kind: "replaced" }
   | { kind: "unknown" };
 
+/** A session nobody has used for this long reads as signed out. The app renews every few days. */
+export const SESSION_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+/** last_used_at is refreshed at most this often, so renewals and checkout polling don't each cost
+ *  a D1 write. The idle window is therefore 90 days give or take one. */
+const STAMP_EVERY_MS = 24 * 60 * 60 * 1000;
+
 async function lookupSession(env: Env, session: string): Promise<SessionLookup> {
+  const hash = await sha256(session);
   const row = await env.DB.prepare(
-    `SELECT a.id, a.email, a.stripe_customer_id, s.device_id, s.replaced_at
+    `SELECT a.id, a.email, a.stripe_customer_id, s.device_id, s.replaced_at, s.last_used_at
      FROM sessions s JOIN accounts a ON a.id = s.account_id
      WHERE s.session_hash = ?`,
   )
-    .bind(await sha256(session))
-    .first<Account & { replaced_at: number | null }>();
+    .bind(hash)
+    .first<Account & { replaced_at: number | null; last_used_at: number | null }>();
   if (!row) return { kind: "unknown" };
   if (row.replaced_at !== null) return { kind: "replaced" };
-  const { replaced_at: _, ...account } = row;
+  const now = Date.now();
+  // NULL = a session from before last_used_at existed (migration 0004). Its holder may have renewed
+  // daily under code that kept no record, so it counts as in use and its clock starts now.
+  if (row.last_used_at !== null && now - row.last_used_at > SESSION_IDLE_MS) return { kind: "unknown" };
+  if (row.last_used_at === null || now - row.last_used_at > STAMP_EVERY_MS) {
+    // Best-effort: a failed stamp (say, the day's D1 write quota is spent) must not fail a renewal.
+    try {
+      await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE session_hash = ?").bind(now, hash).run();
+    } catch (err) {
+      console.error("session last_used_at stamp failed:", err);
+    }
+  }
+  const { replaced_at: _, last_used_at: __, ...account } = row;
   return { kind: "live", account };
 }
 

@@ -54,6 +54,7 @@ export default {
 
     // POST /ping — record an event
     if (request.method === "POST" && url.pathname === "/ping") {
+      if (await limited(env.PING_LIMITER, request)) return corsResponse("rate limited", 429);
       let body;
       try { body = await request.json(); } catch { return corsResponse("Invalid JSON", 400); }
 
@@ -87,6 +88,7 @@ export default {
 
       // One-time unlock via ?key= → set session cookie, strip token from the URL.
       if (keyParam !== null) {
+        if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         if (tokenSet && timingSafeEqual(await sha256Hex(keyParam), expected)) {
           return new Response(null, { status: 302, headers: { Location: "/stats", "Set-Cookie": authCookie(expected) } });
         }
@@ -94,6 +96,9 @@ export default {
       }
 
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
+      // The cookie is sha256(token), so every cookie is a token guess. Check the limit BEFORE
+      // comparing: refusing only wrong cookies would hide wrong answers and still accept the hit.
+      if (sessionHash && await limited(env.COOKIE_LIMITER, request)) return tooManyAttempts();
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -123,6 +128,7 @@ export default {
       const keyParam = url.searchParams.get("key");
 
       if (keyParam !== null) {
+        if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         if (tokenSet && timingSafeEqual(await sha256Hex(keyParam), expected)) {
           return new Response(null, { status: 302, headers: { Location: "/installs", "Set-Cookie": authCookie(expected) } });
         }
@@ -130,6 +136,9 @@ export default {
       }
 
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
+      // The cookie is sha256(token), so every cookie is a token guess. Check the limit BEFORE
+      // comparing: refusing only wrong cookies would hide wrong answers and still accept the hit.
+      if (sessionHash && await limited(env.COOKIE_LIMITER, request)) return tooManyAttempts();
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -143,6 +152,7 @@ export default {
     // arrives as a form field (so a phone password manager can autofill it and it never
     // hits the URL). On success, set the cookie and redirect into the dashboard.
     if (request.method === "POST" && url.pathname === "/login") {
+      if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
       let key = "";
       try { key = ((await request.formData()).get("key") ?? "").toString(); } catch { /* ignore */ }
       const expected = await sha256Hex(env.DASHBOARD_TOKEN ?? "");
@@ -160,7 +170,9 @@ export default {
     // POST /init — ensure schema exists (call once after creating DB). Same owner-only
     // token gate as /stats so a stranger can't poke at the schema.
     if (request.method === "POST" && url.pathname === "/init") {
-      if (url.searchParams.get("key") !== env.DASHBOARD_TOKEN) {
+      if (await limited(env.LOGIN_LIMITER, request)) return corsResponse("Not found", 404);
+      const key = url.searchParams.get("key") ?? "";
+      if (!env.DASHBOARD_TOKEN || !timingSafeEqual(await sha256Hex(key), await sha256Hex(env.DASHBOARD_TOKEN))) {
         return corsResponse("Not found", 404);
       }
       for (const stmt of SCHEMA.trim().split(";").map(s => s.trim()).filter(Boolean)) {
@@ -211,12 +223,37 @@ function timingSafeEqual(a, b) {
   return diff === 0;
 }
 
+// Per-IP rate limit (wrangler.toml [[ratelimits]]). True when this request is over the limit.
+// The binding is optional so a local run without it still works.
+async function limited(limiter, request) {
+  if (!limiter) return false;
+  const client = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
+  return !(await limiter.limit({ key: client })).success;
+}
+
+// The rate-limit key for a client address: IPv4 as is, IPv6 by its /64, since one user is routinely
+// handed a whole /64 and could otherwise use a fresh address per request. Same as billing's rateBucket.
+function ipBucket(ip) {
+  if (!ip.includes(":")) return ip;
+  if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1); // IPv4-mapped
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
+
+function tooManyAttempts() {
+  return new Response(loginPage("Too many attempts — wait a minute and try again."), { status: 429, headers: { "Content-Type": "text/html; charset=utf-8" } });
+}
+
 function authCookie(hash) {
   // 1 year. HttpOnly so JS can't read it; Secure since the worker is HTTPS-only.
   return `${AUTH_COOKIE}=${hash}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly; Secure`;
 }
 
-function loginPage(showError) {
+// error: true for a wrong token, a string for any other message, false/absent for none.
+function loginPage(error) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -232,7 +269,7 @@ function loginPage(showError) {
     <div class="login-sub">Enter your dashboard token to continue.</div>
     <input type="text" name="username" value="srs-dashboard" autocomplete="username" hidden readonly/>
     <input class="login-input" type="password" name="key" placeholder="Dashboard token" autocomplete="current-password" autofocus required/>
-    ${showError ? `<div class="login-error">Incorrect token — try again.</div>` : ""}
+    ${error ? `<div class="login-error">${typeof error === "string" ? error : "Incorrect token — try again."}</div>` : ""}
     <button class="login-btn" type="submit">Sign in</button>
   </form>
 </div>

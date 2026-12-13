@@ -6,3 +6,25 @@ compatibility_date = "2024-01-01"
 binding = "DB"
 database_name = "srs-telemetry"
 database_id = "3905d5a3-41a6-4f0e-bb9b-a1bb6d6bad23"
+
+# Per-client limits (IPv6 by its /64), counted per Cloudflare location. /ping writes 3 D1 rows per
+# request (the row and two indexes), and the free plan's 100k rows written/day is account-wide,
+# shared with srs-billing: at 10/min one client tops out near 43k rows a day. Raise it only with the
+# Workers Paid plan or with telemetry moved off this account.
+[[ratelimits]]
+name = "PING_LIMITER"
+namespace_id = "2002"
+simple = { limit = 10, period = 60 }
+
+# Dashboard token guesses (/login and the ?key= unlock on /stats and /installs).
+[[ratelimits]]
+name = "LOGIN_LIMITER"
+namespace_id = "2003"
+simple = { limit = 5, period = 60 }
+
+# Cookie checks on /stats and /installs. The srs_auth cookie is sha256(token), so each one is a
+# token guess; this is consumed before comparing, by the owner's page views too, hence roomier.
+[[ratelimits]]
+name = "COOKIE_LIMITER"
+namespace_id = "2004"
+simple = { limit = 20, period = 60 }

@@ -8,6 +8,11 @@ export default {
       return corsResponse("Method not allowed", 405);
     }
 
+    const client = ipBucket(request.headers.get("CF-Connecting-IP") ?? "unknown");
+    if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key: client })).success) {
+      return corsResponse("Too many messages, try again in a minute", 429);
+    }
+
     let body;
     try {
       body = await request.json();
@@ -52,6 +57,18 @@ export default {
     return corsResponse("ok", 200);
   },
 };
+
+// The rate-limit key for a client address: IPv4 as is, IPv6 by its /64, since one user is routinely
+// handed a whole /64 and could otherwise use a fresh address per request. Same as billing's rateBucket.
+function ipBucket(ip) {
+  if (!ip.includes(":")) return ip;
+  if (ip.includes(".")) return ip.slice(ip.lastIndexOf(":") + 1); // IPv4-mapped
+  const [head, tail] = ip.toLowerCase().split("::");
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const groups = tail === undefined ? left : [...left, ...Array(8 - left.length - right.length).fill("0"), ...right];
+  return groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":") + "::/64";
+}
 
 function corsResponse(body, status) {
   const headers = {
