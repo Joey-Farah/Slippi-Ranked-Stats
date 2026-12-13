@@ -6,3 +6,10 @@ compatibility_date = "2024-01-01"
 # Set secrets via:
 #   wrangler secret put DISCORD_WEBHOOK_URL      (→ #suggestion-box)
 #   wrangler secret put DISCORD_BUG_WEBHOOK_URL  (→ #bug-reports)
+
+# 3 messages/min per IP. Without it, one script can flood the public Discord channels and push the
+# account past its free-plan daily request quota, which stops billing too (see CLAUDE.md, D1 budget).
+[[ratelimits]]
+name = "FEEDBACK_LIMITER"
+namespace_id = "2001"
+simple = { limit = 3, period = 60 }

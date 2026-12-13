@@ -54,6 +54,7 @@ export default {
 
     // POST /ping — record an event
     if (request.method === "POST" && url.pathname === "/ping") {
+      if (await limited(env.PING_LIMITER, request)) return corsResponse("rate limited", 429);
       let body;
       try { body = await request.json(); } catch { return corsResponse("Invalid JSON", 400); }
 
@@ -209,6 +210,14 @@ function timingSafeEqual(a, b) {
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
+}
+
+// Per-IP rate limit (wrangler.toml [[ratelimits]]). True when this request is over the limit.
+// The binding is optional so a local run without it still works.
+async function limited(limiter, request) {
+  if (!limiter) return false;
+  const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+  return !(await limiter.limit({ key: ip })).success;
 }
 
 function authCookie(hash) {

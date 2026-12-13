@@ -8,6 +8,11 @@ export default {
       return corsResponse("Method not allowed", 405);
     }
 
+    const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
+    if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key: ip })).success) {
+      return corsResponse("Too many messages, try again in a minute", 429);
+    }
+
     let body;
     try {
       body = await request.json();
