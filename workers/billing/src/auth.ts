@@ -127,8 +127,8 @@ export async function verifySignIn(request: Request, env: Env): Promise<Response
       "UPDATE sessions SET replaced_at = ? WHERE account_id = ? AND replaced_at IS NULL",
     ).bind(now, account!.id),
     env.DB.prepare(
-      "INSERT INTO sessions (session_hash, account_id, device_id, created_at) VALUES (?, ?, ?, ?)",
-    ).bind(await sha256(session), account!.id, deviceId, now),
+      "INSERT INTO sessions (session_hash, account_id, device_id, created_at, last_used_at) VALUES (?, ?, ?, ?, ?)",
+    ).bind(await sha256(session), account!.id, deviceId, now, now),
   ]);
 
   return json({ session, email: row.email });

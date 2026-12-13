@@ -260,6 +260,36 @@ describe("renewing the Pass", () => {
   });
 });
 
+describe("idle sessions", () => {
+  const lastUsed = (session: string) => env.DB.prepare(
+    "SELECT last_used_at AS t FROM sessions WHERE session_hash = (SELECT session_hash FROM sessions ORDER BY created_at DESC LIMIT 1)",
+  ).first<{ t: number | null }>().then((r) => r!.t);
+  const setSession = (fields: string, ...values: unknown[]) =>
+    env.DB.prepare(`UPDATE sessions SET ${fields}`).bind(...values).run();
+
+  it("signs out a session nobody has used for 90 days", async () => {
+    const session = await signIn();
+    await setSession("last_used_at = ?", Date.now() - 91 * DAY);
+    expect((await renew(session)).body).toMatchObject({ reason: "signed_out" });
+  });
+
+  it("keeps a session from before last_used_at existed, however old, and starts its clock", async () => {
+    const session = await signIn();
+    await setSession("created_at = ?, last_used_at = NULL", Date.now() - 400 * DAY);
+    expect((await renew(session)).body).toMatchObject({ reason: "not_paid" });
+    expect(Date.now() - (await lastUsed(session))!).toBeLessThan(60_000);
+  });
+
+  it("records use at most once a day, not on every call", async () => {
+    const session = await signIn();
+    const hourAgo = Date.now() - 60 * 60 * 1000;
+    await setSession("last_used_at = ?", hourAgo);
+    await renew(session);
+    await checkout(session);
+    expect(await lastUsed(session)).toBe(hourAgo);
+  });
+});
+
 describe("one device per account, newest wins (decision 3)", () => {
   const signOut = (session: string) => call("/auth/signout", { session });
 
