@@ -1,3 +1,22 @@
+## ⚠ SESSION HANDOFF — 2026-12-13 (SECURITY REVIEW: WORKERS UPDATED + DEPLOYED; 3 FOLLOW-UPS)
+
+The Worker changes from the security review (PR #8) are merged and **already deployed**:
+billing (staging, then production), telemetry and feedback. D1 migration 0004 is applied.
+Nothing there needs redeploying. The desktop app's dependency updates (PR #8 for npm,
+PR #9 for Rust) are merged but **not released**.
+
+**NEXT UP:**
+1. **Cut a release** so players get the dependency updates. npm: devalue, lodash and svelte.
+   Rust: the rustls/webpki TLS stack plus 22 more crates.
+2. **Check the telemetry dashboard token** (`DASHBOARD_TOKEN` on srs-telemetry) is long and
+   random. If it isn't: `cd workers/telemetry && npx wrangler secret put DASHBOARD_TOKEN`
+   with a new random value of 32+ characters, then sign in to /stats with it.
+3. **When upstream ships fixes:**
+   - Upgrade echarts to 6. It's a major version, so check the charts by eye.
+   - Re-run `cargo audit` in `src-tauri/` (cargo-audit is installed via Homebrew). 8 advisories
+     wait on upstream: zip inside tauri-plugin-updater, and libsqlite3-sys inside
+     tauri-plugin-sql's sqlx 0.8.
+
 ## ⚠ SESSION HANDOFF — 2026-12-09 (EDGEGUARD/RECOVERY FIX + BENCHMARK ROLLBACK FIX — BANKED, NEEDS RESCAN)
 
 > **⚠ BEFORE ANY RESCAN: log in to HuggingFace with a token** (`.venv/Scripts/hf.exe auth whoami`;
