@@ -101,7 +101,7 @@ approved.
 
 | Endpoint | Does |
 |---|---|
-| `POST /auth/start {email}` | Emails a 6-digit code via Resend and returns `{ok, challenge}`. Answers the same whether or not the account exists (it never reads `accounts`); the only failures are `bad_request`, `rate_limited` and `email_failed`. Code has a 10-min TTL and max 5 attempts, and is stored only as a hash salted with the challenge. Limits: 5 codes/hour and 10/day per email, 20/hour per IP (IPv6 per /64), checked inside the INSERT so parallel requests can't beat them. |
+| `POST /auth/start {email}` | Emails a 6-digit code via Resend and returns `{ok, challenge}`. Answers the same whether or not the account exists (it never reads `accounts`); the only failures are `bad_request`, `rate_limited` and `email_failed`. Code has a 10-min TTL and max 5 attempts, and is stored only as a hash salted with the challenge. Limits: 5 codes/hour and 10/day per email, 20/hour per IP (IPv6 per /64), checked inside the INSERT so parallel requests can't beat them. *(Added 2026-12-12, security audit: `/auth/verify` also caps tries at 15 a day per email across all its codes; 10 codes × 5 tries had allowed 50 guesses a day at any account.)* |
 | `POST /auth/verify {challenge, code, deviceId}` | *(Changed 2026-10-14 from `{email, …}` after review, approved by Joey the same day: binding the code to a challenge only the requesting app holds means knowing someone's email no longer lets you burn their code's tries or retire it.)* Creates the account if new. Issues a session (random, stored hashed) and marks the account's previous session **replaced** (kept, not deleted, so slice 4 can tell `device_replaced` from a session it never issued). Returns `{session, email}`; the renew result is added in slice 2. |
 | `POST /pass/renew {session}` | `{pass, serverNow}` · `{reason: not_paid \| device_replaced \| signed_out, serverNow}` |
 | `POST /checkout {session}` | Creates a Checkout Session: `mode: subscription`, `managed_payments: {enabled: true}`, `customer` set to the account's Stripe customer (locks the email), `success_url` set to the worker's own `/checkout/done` page. Returns `{url}`. |
@@ -111,8 +111,10 @@ approved.
 
 D1 `srs-billing`: `accounts(id, email UNIQUE, stripe_customer_id)`,
 `login_codes(challenge_hash UNIQUE, email, ip_bucket, code_hash, attempts, used)`,
-`sessions(session_hash PK, account_id, device_id, replaced_at)` with at most one live
-(`replaced_at IS NULL`) session per account, and (slice 2)
+`sessions(session_hash PK, account_id, device_id, replaced_at, last_used_at)` with at most one live
+(`replaced_at IS NULL`) session per account. *(Added 2026-12-12, security audit, migration 0004: a
+session unused for 90 days answers `signed_out`, so a token lifted from an old backup or a sold PC
+stops working; every authenticated call refreshes `last_used_at`.)* And (slice 2)
 `subscriptions(account_id, stripe_subscription_id, status, current_period_end)`.
 Built so far: `workers/billing/migrations/0001_sign_in.sql`.
 
