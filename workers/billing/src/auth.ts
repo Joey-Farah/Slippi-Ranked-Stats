@@ -14,6 +14,7 @@ const DAY = 24 * HOUR;
 
 const CODE_TTL_MS = 10 * MINUTE;
 const MAX_ATTEMPTS = 5;
+const MAX_TRIES_PER_EMAIL_PER_DAY = 15;
 const CODES_PER_EMAIL_PER_HOUR = 5;
 const CODES_PER_EMAIL_PER_DAY = 10;
 const CODES_PER_IP_PER_HOUR = 20;
@@ -80,6 +81,15 @@ export async function verifySignIn(request: Request, env: Env): Promise<Response
   if (!row || Date.now() - row.created_at > CODE_TTL_MS) {
     return json({ error: "code_expired" }, 400);
   }
+  // Across every code sent to this email in the last day, at most MAX_TRIES_PER_EMAIL_PER_DAY
+  // tries: 10 codes × 5 tries would otherwise give a stranger 50 shots a day at an account. Reads
+  // at most CODES_PER_EMAIL_PER_DAY rows (idx_login_codes_email).
+  const tries = await env.DB.prepare(
+    "SELECT COALESCE(SUM(attempts), 0) AS n FROM login_codes WHERE email = ? AND created_at > ?",
+  )
+    .bind(row.email, Date.now() - DAY)
+    .first<{ n: number }>();
+  if ((tries?.n ?? 0) >= MAX_TRIES_PER_EMAIL_PER_DAY) return json({ error: "code_expired" }, 400);
   // Count the try before checking it, in one conditional write, so parallel guesses can't
   // slip past the cap.
   const tried = await env.DB.prepare(
