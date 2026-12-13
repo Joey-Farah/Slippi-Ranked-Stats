@@ -98,6 +98,8 @@ export default {
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
+        // The cookie is sha256(token), so a wrong one is a token guess too: count it.
+        if (sessionHash && await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
 
@@ -135,6 +137,8 @@ export default {
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
+        // The cookie is sha256(token), so a wrong one is a token guess too: count it.
+        if (sessionHash && await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
 
@@ -238,7 +242,7 @@ function ipBucket(ip) {
 }
 
 function tooManyAttempts() {
-  return new Response(loginPage(true), { status: 429, headers: { "Content-Type": "text/html; charset=utf-8" } });
+  return new Response(loginPage("Too many attempts — wait a minute and try again."), { status: 429, headers: { "Content-Type": "text/html; charset=utf-8" } });
 }
 
 function authCookie(hash) {
@@ -246,7 +250,8 @@ function authCookie(hash) {
   return `${AUTH_COOKIE}=${hash}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly; Secure`;
 }
 
-function loginPage(showError) {
+// error: true for a wrong token, a string for any other message, false/absent for none.
+function loginPage(error) {
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -262,7 +267,7 @@ function loginPage(showError) {
     <div class="login-sub">Enter your dashboard token to continue.</div>
     <input type="text" name="username" value="srs-dashboard" autocomplete="username" hidden readonly/>
     <input class="login-input" type="password" name="key" placeholder="Dashboard token" autocomplete="current-password" autofocus required/>
-    ${showError ? `<div class="login-error">Incorrect token — try again.</div>` : ""}
+    ${error ? `<div class="login-error">${typeof error === "string" ? error : "Incorrect token — try again."}</div>` : ""}
     <button class="login-btn" type="submit">Sign in</button>
   </form>
 </div>
