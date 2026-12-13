@@ -114,7 +114,8 @@ D1 `srs-billing`: `accounts(id, email UNIQUE, stripe_customer_id)`,
 `sessions(session_hash PK, account_id, device_id, replaced_at, last_used_at)` with at most one live
 (`replaced_at IS NULL`) session per account. *(Added 2026-12-12, security audit, migration 0004: a
 session unused for 90 days answers `signed_out`, so a token lifted from an old backup or a sold PC
-stops working; every authenticated call refreshes `last_used_at`.)* And (slice 2)
+stops working. Authenticated calls refresh `last_used_at` at most once a day (best-effort); a NULL
+`last_used_at` marks a session from before the column and counts as in use until its next call.)* And (slice 2)
 `subscriptions(account_id, stripe_subscription_id, status, current_period_end)`.
 Built so far: `workers/billing/migrations/0001_sign_in.sql`.
 
