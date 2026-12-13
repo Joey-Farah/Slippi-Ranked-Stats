@@ -13,3 +13,9 @@ database_id = "3905d5a3-41a6-4f0e-bb9b-a1bb6d6bad23"
 name = "PING_LIMITER"
 namespace_id = "2002"
 simple = { limit = 60, period = 60 }
+
+# Dashboard token guesses (/login and the ?key= unlock on /stats and /installs).
+[[ratelimits]]
+name = "LOGIN_LIMITER"
+namespace_id = "2003"
+simple = { limit = 5, period = 60 }

@@ -88,6 +88,7 @@ export default {
 
       // One-time unlock via ?key= → set session cookie, strip token from the URL.
       if (keyParam !== null) {
+        if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         if (tokenSet && timingSafeEqual(await sha256Hex(keyParam), expected)) {
           return new Response(null, { status: 302, headers: { Location: "/stats", "Set-Cookie": authCookie(expected) } });
         }
@@ -124,6 +125,7 @@ export default {
       const keyParam = url.searchParams.get("key");
 
       if (keyParam !== null) {
+        if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         if (tokenSet && timingSafeEqual(await sha256Hex(keyParam), expected)) {
           return new Response(null, { status: 302, headers: { Location: "/installs", "Set-Cookie": authCookie(expected) } });
         }
@@ -144,6 +146,7 @@ export default {
     // arrives as a form field (so a phone password manager can autofill it and it never
     // hits the URL). On success, set the cookie and redirect into the dashboard.
     if (request.method === "POST" && url.pathname === "/login") {
+      if (await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
       let key = "";
       try { key = ((await request.formData()).get("key") ?? "").toString(); } catch { /* ignore */ }
       const expected = await sha256Hex(env.DASHBOARD_TOKEN ?? "");
@@ -161,7 +164,9 @@ export default {
     // POST /init — ensure schema exists (call once after creating DB). Same owner-only
     // token gate as /stats so a stranger can't poke at the schema.
     if (request.method === "POST" && url.pathname === "/init") {
-      if (url.searchParams.get("key") !== env.DASHBOARD_TOKEN) {
+      if (await limited(env.LOGIN_LIMITER, request)) return corsResponse("Not found", 404);
+      const key = url.searchParams.get("key") ?? "";
+      if (!env.DASHBOARD_TOKEN || !timingSafeEqual(await sha256Hex(key), await sha256Hex(env.DASHBOARD_TOKEN))) {
         return corsResponse("Not found", 404);
       }
       for (const stmt of SCHEMA.trim().split(";").map(s => s.trim()).filter(Boolean)) {
@@ -218,6 +223,10 @@ async function limited(limiter, request) {
   if (!limiter) return false;
   const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
   return !(await limiter.limit({ key: ip })).success;
+}
+
+function tooManyAttempts() {
+  return new Response(loginPage(true), { status: 429, headers: { "Content-Type": "text/html; charset=utf-8" } });
 }
 
 function authCookie(hash) {
