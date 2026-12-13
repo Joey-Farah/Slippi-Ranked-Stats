@@ -28,17 +28,25 @@ type SessionLookup =
   | { kind: "replaced" }
   | { kind: "unknown" };
 
+/** A session nobody has used for this long reads as signed out. The app renews every few days. */
+export const SESSION_IDLE_MS = 90 * 24 * 60 * 60 * 1000;
+
 async function lookupSession(env: Env, session: string): Promise<SessionLookup> {
+  const hash = await sha256(session);
   const row = await env.DB.prepare(
-    `SELECT a.id, a.email, a.stripe_customer_id, s.device_id, s.replaced_at
+    `SELECT a.id, a.email, a.stripe_customer_id, s.device_id, s.replaced_at,
+            COALESCE(s.last_used_at, s.created_at) AS last_used_at
      FROM sessions s JOIN accounts a ON a.id = s.account_id
      WHERE s.session_hash = ?`,
   )
-    .bind(await sha256(session))
-    .first<Account & { replaced_at: number | null }>();
+    .bind(hash)
+    .first<Account & { replaced_at: number | null; last_used_at: number }>();
   if (!row) return { kind: "unknown" };
   if (row.replaced_at !== null) return { kind: "replaced" };
-  const { replaced_at: _, ...account } = row;
+  const now = Date.now();
+  if (now - row.last_used_at > SESSION_IDLE_MS) return { kind: "unknown" };
+  await env.DB.prepare("UPDATE sessions SET last_used_at = ? WHERE session_hash = ?").bind(now, hash).run();
+  const { replaced_at: _, last_used_at: __, ...account } = row;
   return { kind: "live", account };
 }
 
