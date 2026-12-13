@@ -96,10 +96,11 @@ export default {
       }
 
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
+      // The cookie is sha256(token), so every cookie is a token guess. Check the limit BEFORE
+      // comparing: refusing only wrong cookies would hide wrong answers and still accept the hit.
+      if (sessionHash && await limited(env.COOKIE_LIMITER, request)) return tooManyAttempts();
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
-        // The cookie is sha256(token), so a wrong one is a token guess too: count it.
-        if (sessionHash && await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
 
@@ -135,10 +136,11 @@ export default {
       }
 
       const sessionHash = readCookie(request.headers.get("Cookie"), AUTH_COOKIE);
+      // The cookie is sha256(token), so every cookie is a token guess. Check the limit BEFORE
+      // comparing: refusing only wrong cookies would hide wrong answers and still accept the hit.
+      if (sessionHash && await limited(env.COOKIE_LIMITER, request)) return tooManyAttempts();
       const authed = tokenSet && sessionHash && timingSafeEqual(sessionHash, expected);
       if (!authed) {
-        // The cookie is sha256(token), so a wrong one is a token guess too: count it.
-        if (sessionHash && await limited(env.LOGIN_LIMITER, request)) return tooManyAttempts();
         return new Response(loginPage(false), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
       }
 
