@@ -24,11 +24,13 @@ PR #9 for Rust) are merged but **not released**.
 > NOT travel between machines. On 2026-12-10 the v4 scan ran anonymously for ~18 h and HF throttled
 > it to ~2 MB/s (6-day ETA); with a token it ran at ~112 MB/s.
 >
-> **v4 rescan status (2026-12-11 13:24):** ranked + v3.7 DONE (1,882,055 rows after dedup). Lunar
-> ingest ~half done (1.19M replays added), stopped on the 2-links/day limit with 16 chunks parked.
-> Next link ~10:05 CST 2026-12-12. Resume: `.venv/Scripts/python.exe -u scripts/lunar_ingest.py
-> --workers 16 --connections 16 >> scripts/logs/lunar_ingest_v4.log 2>&1` (~3.7 h), then
-> `run_rescan.py --build`, then the regrade comparison. Lunar rebuilt its snapshot since October
+> **v4 rescan status (2026-12-13):** ranked + v3.7 DONE. Lunar ingest ~75% (3.16M Lunar rows); the
+> 12-13 run was killed ~1.2 h from the end when the Claude session ran out of usage (it was a
+> session background task). Next link ~14:11 CST 2026-12-14. **Launch it DETACHED** so it survives the
+> session: `Start-Process -WindowStyle Hidden .venv\Scripts\python.exe -ArgumentList
+> '-u','scripts/lunar_ingest.py','--workers','16','--connections','16' -RedirectStandardOutput
+> scripts\logs\lunar_ingest_v4.out.log -RedirectStandardError scripts\logs\lunar_ingest_v4.err.log`,
+> then `run_rescan.py --build`, then the regrade comparison. Lunar rebuilt its snapshot since October
 > (3.42M entries); the index cache now revalidates by zip size (`027dea4`).
 
 Joey's report: 0% edgeguard in a set he won vs RYBT#0 (Falco vs Peach, 2026-12-08). 9 of his
