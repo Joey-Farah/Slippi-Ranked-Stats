@@ -1,3 +1,17 @@
+## What's New in v1.17.0
+
+### 📊 More accurate grades
+
+- **Edgeguards and recoveries are counted correctly.** Landing on the stage no longer counts as a
+  short trip offstage, and long recoveries (like a Peach or Puff floating back) are no longer cut
+  off partway through.
+- **Grades are compared against fresh benchmarks** from over 6 million games, rebuilt with the
+  same fixes. Your existing grades update automatically. Most sets keep their letter.
+
+Data from Lunar Melee (lunarmelee.com).
+
+---
+
 ## What's New in v1.16.1
 
 ### 🛠️ Fixes
