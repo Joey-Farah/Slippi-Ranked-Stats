@@ -160,9 +160,11 @@ def carry_exclusions():
     scripts/lunar_nonlegal_*.py) is keyed by filename, which v4 reproduces, so copy it rather
     than re-running the match."""
     import sqlite3
-    con = sqlite3.connect(DB)
+    from pathlib import Path
+    # ATTACH '…?mode=ro' only parses as a URI when the connection was opened with uri=True.
+    con = sqlite3.connect(Path(DB).as_uri(), uri=True)
     con.execute("CREATE TABLE IF NOT EXISTS benchmark_excluded (filename TEXT PRIMARY KEY, reason TEXT)")
-    con.execute(f"ATTACH 'file:{EXCLUSIONS_FROM}?mode=ro' AS v3")
+    con.execute(f"ATTACH '{Path(EXCLUSIONS_FROM).as_uri()}?mode=ro' AS v3")
     with con:
         n = con.execute("INSERT OR IGNORE INTO benchmark_excluded SELECT * FROM v3.benchmark_excluded").rowcount
     hit = con.execute("SELECT COUNT(DISTINCT filename) FROM games WHERE filename IN "
